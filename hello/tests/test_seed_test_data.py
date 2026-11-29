@@ -35,6 +35,17 @@ class SeedTestDataCommandTest(TestCase):
         with self.assertRaises(ValueError):
             validate_prefix(prefix, 5)
 
+    def test_validate_prefix_accepts_count_10000_at_maximum_length(self):
+        prefix = "TEST-" + "A" * 73
+
+        self.assertEqual(validate_prefix(prefix, 10000), prefix)
+
+    def test_validate_prefix_rejects_count_10000_over_maximum_length(self):
+        prefix = "TEST-" + "A" * 74
+
+        with self.assertRaises(ValueError):
+            validate_prefix(prefix, 10000)
+
     def test_default_count_generates_inbound_orders(self):
         output = self.run_command()
 
