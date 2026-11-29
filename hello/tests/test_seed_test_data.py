@@ -5,6 +5,7 @@ from django.core.management import call_command, CommandError
 from django.test import TestCase
 
 from hello.models import Customer, InboundOrder, InboundStatus, Warehouse
+from hello.test_data.common import validate_prefix
 
 
 class SeedTestDataCommandTest(TestCase):
@@ -16,6 +17,12 @@ class SeedTestDataCommandTest(TestCase):
         output = StringIO()
         call_command("seed_test_data", *args, stdout=output, **kwargs)
         return output.getvalue()
+
+    def test_validate_prefix_rejects_code_longer_than_max_length(self):
+        prefix = "TEST-" + "A" * 77
+
+        with self.assertRaises(ValueError):
+            validate_prefix(prefix, 5)
 
     def test_default_count_generates_inbound_orders(self):
         output = self.run_command()

@@ -14,7 +14,8 @@ def validate_prefix(prefix, count):
         raise ValueError("Prefix may contain only letters, numbers, and hyphens.")
     if "TEST" not in prefix.upper():
         raise ValueError("Prefix must contain the TEST marker.")
-    largest_code_length = len(prefix) + 1 + 15 + 1 + len(str(count))
+    sequence_length = max(4, len(str(count)))
+    largest_code_length = len(prefix) + 1 + 15 + 1 + sequence_length
     if largest_code_length > 100:
         raise ValueError("Prefix is too long for the InboundOrder code field.")
     return prefix
