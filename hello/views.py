@@ -115,10 +115,38 @@ def inbound_list(request):
     if status:
         inbound_orders = inbound_orders.filter(status=status)
 
-    paginator = Paginator(inbound_orders, 5)
+    allowed_page_sizes = (20, 50, 100, 200)
+    try:
+        page_size = int(request.GET.get("page_size", 50))
+    except (TypeError, ValueError):
+        page_size = 50
+    if page_size not in allowed_page_sizes:
+        page_size = 50
+
+    paginator = Paginator(inbound_orders, page_size)
     page_obj = paginator.get_page(request.GET.get("page"))
     query_params = request.GET.copy()
     query_params.pop("page", None)
+    query_params["page_size"] = str(page_size)
+
+    if paginator.num_pages <= 7:
+        page_numbers = list(paginator.page_range)
+    else:
+        visible_pages = {1, paginator.num_pages}
+        visible_pages.update(
+            range(max(1, page_obj.number - 2), min(paginator.num_pages, page_obj.number + 2) + 1)
+        )
+        page_numbers = []
+        previous_page = None
+        for page_number in sorted(visible_pages):
+            if previous_page is not None:
+                gap = page_number - previous_page - 1
+                if gap == 1:
+                    page_numbers.append(previous_page + 1)
+                elif gap > 1:
+                    page_numbers.append("ellipsis")
+            page_numbers.append(page_number)
+            previous_page = page_number
 
     return render(
         request,
@@ -127,6 +155,9 @@ def inbound_list(request):
             "inbound_orders": page_obj,
             "page_obj": page_obj,
             "paginator": paginator,
+            "page_size": page_size,
+            "page_size_choices": allowed_page_sizes,
+            "page_numbers": page_numbers,
             "filter_query": query_params.urlencode(),
             "inbound_number": inbound_number,
             "customer_id": customer_id,

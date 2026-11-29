@@ -38,6 +38,13 @@
             {% endfor %}
         </select>
 
+        <label for="page_size">每页显示</label>
+        <select id="page_size" name="page_size" onchange="this.form.submit()">
+            {% for size in page_size_choices %}
+            <option value="{{ size }}" {% if size == page_size %}selected{% endif %}>{{ size }} 条</option>
+            {% endfor %}
+        </select>
+
         <button type="submit">查询</button>
         <a href="{% url 'inbound_list' %}">清空</a>
     </form>
@@ -93,8 +100,10 @@
         <span aria-disabled="true">上一页</span>
         {% endif %}
 
-        {% for page_number in paginator.page_range %}
-            {% if page_number == page_obj.number %}
+        {% for page_number in page_numbers %}
+            {% if page_number == "ellipsis" %}
+            <span aria-hidden="true">...</span>
+            {% elif page_number == page_obj.number %}
             <strong aria-current="page">{{ page_number }}</strong>
             {% else %}
             <a href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page={{ page_number }}">{{ page_number }}</a>

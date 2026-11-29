@@ -32,19 +32,27 @@ class InboundListTest(TestCase):
     def get_list(self, params=None):
         return self.client.get(reverse("inbound_list"), params or {})
 
-    def test_first_page_has_at_most_five_records(self):
+    def test_default_page_has_up_to_fifty_records(self):
         response = self.get_list()
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.context["inbound_orders"]), 5)
+        self.assertEqual(len(response.context["inbound_orders"]), 12)
+        self.assertEqual(response.context["paginator"].per_page, 50)
         self.assertEqual(response.context["paginator"].count, 12)
 
     def test_second_page_shows_next_distinct_batch(self):
-        first = self.get_list()
-        second = self.get_list({"page": "2"})
+        for index in range(15):
+            InboundOrder.objects.create(
+                code=f"INB-EXTRA-{index:03}",
+                customer=self.customer_a,
+                warehouse=self.warehouse_a,
+                status=InboundStatus.DRAFT,
+            )
+        first = self.get_list({"page_size": "20"})
+        second = self.get_list({"page_size": "20", "page": "2"})
         first_ids = {order.id for order in first.context["inbound_orders"]}
         second_ids = {order.id for order in second.context["inbound_orders"]}
 
-        self.assertEqual(len(second_ids), 5)
+        self.assertEqual(len(second_ids), 7)
         self.assertFalse(first_ids & second_ids)
 
     def test_inbound_number_uses_contains_match(self):
@@ -78,15 +86,21 @@ class InboundListTest(TestCase):
         self.assertTrue(all(o.code.startswith("INB-A") for o in response.context["inbound_orders"]))
 
     def test_pagination_links_preserve_all_filters(self):
+        for index in range(15):
+            InboundOrder.objects.create(
+                code=f"INB-A-EXTRA-{index:03}", customer=self.customer_a,
+                warehouse=self.warehouse_a, status=InboundStatus.DRAFT,
+            )
         response = self.get_list({
             "inbound_number": "INB-A",
             "customer_id": self.customer_a.id,
             "warehouse_id": self.warehouse_a.id,
             "status": InboundStatus.DRAFT,
+            "page_size": "20",
         })
         expected = (
             f"?inbound_number=INB-A&amp;customer_id={self.customer_a.id}"
-            f"&amp;warehouse_id={self.warehouse_a.id}&amp;status=1&amp;page=2"
+            f"&amp;warehouse_id={self.warehouse_a.id}&amp;status=1&amp;page_size=20&amp;page=2"
         )
         self.assertContains(response, expected)
 
@@ -96,7 +110,70 @@ class InboundListTest(TestCase):
         self.assertEqual(invalid.status_code, 200)
         self.assertEqual(invalid.context["page_obj"].number, 1)
         self.assertEqual(out_of_range.status_code, 200)
-        self.assertEqual(out_of_range.context["page_obj"].number, 3)
+        self.assertEqual(out_of_range.context["page_obj"].number, 1)
+
+    def test_allowed_and_invalid_page_sizes(self):
+        for size in (20, 50, 100, 200):
+            response = self.get_list({"page_size": str(size)})
+            self.assertEqual(response.context["page_size"], size)
+            self.assertEqual(response.context["paginator"].per_page, size)
+        for value in ("5", "abc", ""):
+            response = self.get_list({"page_size": value})
+            self.assertEqual(response.context["page_size"], 50)
+            self.assertEqual(response.context["paginator"].per_page, 50)
+
+    def test_page_size_change_starts_at_first_page_and_keeps_filters(self):
+        for index in range(15):
+            InboundOrder.objects.create(
+                code=f"INB-A-CHANGE-{index:03}", customer=self.customer_a,
+                warehouse=self.warehouse_a, status=InboundStatus.DRAFT,
+            )
+        response = self.get_list({
+            "page_size": "20", "inbound_number": "INB-A",
+            "customer_id": str(self.customer_a.id),
+            "warehouse_id": str(self.warehouse_a.id),
+            "status": str(InboundStatus.DRAFT),
+        })
+        self.assertEqual(response.context["page_obj"].number, 1)
+        self.assertIn("page_size=20", response.context["filter_query"])
+        self.assertIn("inbound_number=INB-A", response.context["filter_query"])
+        self.assertNotIn("page=", response.context["filter_query"])
+        self.assertContains(response, 'value="20" selected')
+
+    def test_compact_navigation_ranges(self):
+        for index in range(400):
+            InboundOrder.objects.create(
+                code=f"INB-NAV-{index:03}", customer=self.customer_a,
+                warehouse=self.warehouse_a, status=InboundStatus.DRAFT,
+            )
+        expected = {
+            1: [1, 2, 3, "ellipsis", 21],
+            2: [1, 2, 3, 4, "ellipsis", 21],
+            5: [1, 2, 3, 4, 5, 6, 7, "ellipsis", 21],
+            11: [1, "ellipsis", 9, 10, 11, 12, 13, "ellipsis", 21],
+            17: [1, "ellipsis", 15, 16, 17, 18, 19, 20, 21],
+            20: [1, "ellipsis", 18, 19, 20, 21],
+            21: [1, "ellipsis", 19, 20, 21],
+        }
+        for page, numbers in expected.items():
+            response = self.get_list({"page_size": "20", "page": str(page)})
+            self.assertEqual(response.context["page_numbers"], numbers)
+
+    def test_small_result_set_shows_all_pages_without_ellipsis(self):
+        response = self.get_list({"page_size": "20"})
+        self.assertEqual(response.context["page_numbers"], [1])
+        self.assertNotContains(response, "...")
+
+    def test_seven_pages_show_every_page_number(self):
+        for index in range(109):
+            InboundOrder.objects.create(
+                code=f"INB-SEVEN-{index:03}", customer=self.customer_a,
+                warehouse=self.warehouse_a, status=InboundStatus.DRAFT,
+            )
+        response = self.get_list({"page_size": "20"})
+        self.assertEqual(response.context["paginator"].num_pages, 7)
+        self.assertEqual(response.context["page_numbers"], list(range(1, 8)))
+        self.assertNotContains(response, "...")
 
     def test_empty_results_show_friendly_message(self):
         response = self.get_list({"inbound_number": "DOES-NOT-EXIST"})
