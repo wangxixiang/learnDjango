@@ -20,3 +20,8 @@ python manage.py migrate
 python manage.py test hello
 python manage.py test hello.tests.test_inbound_receive
 python manage.py test hello.tests.test_inbound_item
+
+# 运行批量生成数据
+python manage.py seed_test_data
+python manage.py seed_test_data --module inbound --count 120 --prefix TEST-PAGE
+python manage.py seed_test_data --module inbound --count 120 --prefix TEST-PAGE --dry-run
