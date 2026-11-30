@@ -25,3 +25,7 @@ python manage.py test hello.tests.test_inbound_item
 python manage.py seed_test_data
 python manage.py seed_test_data --module inbound --count 120 --prefix TEST-PAGE
 python manage.py seed_test_data --module inbound --count 120 --prefix TEST-PAGE --dry-run
+
+# 测试覆盖率
+python -m coverage run --branch manage.py test hello.tests.test_seed_test_data
+python -m coverage report -m hello/test_data/common.py

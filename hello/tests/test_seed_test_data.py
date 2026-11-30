@@ -24,6 +24,12 @@ class SeedTestDataCommandTest(TestCase):
         with self.assertRaises(ValueError):
             validate_prefix(prefix, 5)
 
+    def test_validate_prefix_rejects_invalid_prefixes(self):
+        for prefix in ("", "TEST_ABC", "ABC123"):
+            with self.subTest(prefix=prefix):
+                with self.assertRaises(ValueError):
+                    validate_prefix(prefix, 5)
+
     def test_validate_prefix_accepts_code_at_maximum_length(self):
         prefix = "TEST-" + "A" * 74
 
