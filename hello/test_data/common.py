@@ -2,7 +2,6 @@ import re
 import secrets
 from datetime import datetime
 
-
 MAX_GENERATION_COUNT = 10000
 
 

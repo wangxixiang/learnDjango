@@ -1,4 +1,7 @@
 import re
+import logging
+
+logger = logging.getLogger(__name__)
 from django.contrib import messages
 from django.shortcuts import render, redirect
 from django.utils.timezone import datetime
@@ -134,7 +137,10 @@ def inbound_list(request):
     else:
         visible_pages = {1, paginator.num_pages}
         visible_pages.update(
-            range(max(1, page_obj.number - 2), min(paginator.num_pages, page_obj.number + 2) + 1)
+            range(
+                max(1, page_obj.number - 2),
+                min(paginator.num_pages, page_obj.number + 2) + 1,
+            )
         )
         page_numbers = []
         previous_page = None
@@ -184,6 +190,7 @@ def inbound_create(request):
             warehouse_id=warehouse_id,
         )
 
+        logger.info("Inbound order created successfully")
         return redirect("inbound_list")
 
     customers = Customer.objects.all()
