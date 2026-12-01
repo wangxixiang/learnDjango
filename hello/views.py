@@ -45,56 +45,60 @@ def home(request):
 # 3. 将入库单状态改为已收货。
 @transaction.atomic
 def inbound_receive(request, order_id):
+    try:
 
-    order = InboundOrder.objects.get(id=order_id)
+        order = InboundOrder.objects.get(id=order_id)
 
-    if request.method != "POST":
-        return redirect("inbound_detail", order_id=order.id)
-    # 防止重复收货，只有草稿状态的订单才能收货
-    if order.status != InboundOrderStatus.DRAFT:
-        messages.warning(request, "该入库单已处理，不能重复收货。")
-        return redirect("inbound_detail", order_id=order.id)
+        if request.method != "POST":
+            return redirect("inbound_detail", order_id=order.id)
+        # 防止重复收货，只有草稿状态的订单才能收货
+        if order.status != InboundOrderStatus.DRAFT:
+            messages.warning(request, "该入库单已处理，不能重复收货。")
+            return redirect("inbound_detail", order_id=order.id)
 
-    items = order.items.all()
-    location = Location.objects.get(
-        warehouse=order.warehouse,
-        code="RECEIVING-01",
-    )
-    for item in items:
-        # 查询或者新增
-        inventory, created = Inventory.objects.get_or_create(
-            location_id=location.id,
-            customer_product=item.customer_product,
-            status=InventoryStatus.AVAILABLE,
-            defaults={
-                "quantity": 0,
-            },
-        )
-
-        inventory.quantity += item.quantity
-        inventory.save()
-        # 这里写死了一个库位，虽然是查出来的
+        items = order.items.all()
         location = Location.objects.get(
             warehouse=order.warehouse,
             code="RECEIVING-01",
         )
-        InventoryTransaction.objects.create(
-            customer_product=item.customer_product,
-            quantity=item.quantity,
-            # 使用枚举类型，避免魔法数字
-            type=InventoryTransactionType.INBOUND,
-            source=InventoryTransactionSource.INBOUND_ORDER,
-            source_foreign_id=order.id,
-            location_id=location.id,
-        )
+        for item in items:
+            # 查询或者新增
+            inventory, created = Inventory.objects.get_or_create(
+                location_id=location.id,
+                customer_product=item.customer_product,
+                status=InventoryStatus.AVAILABLE,
+                defaults={
+                    "quantity": 0,
+                },
+            )
 
-    order.status = InboundOrderStatus.RECEIVED
-    order.save()
-    messages.success(
-        request,
-        f"入库单 {order.code} 已收货成功！",
-    )
-    return redirect("inbound_detail", order_id=order.id)
+            inventory.quantity += item.quantity
+            inventory.save()
+            # 这里写死了一个库位，虽然是查出来的
+            location = Location.objects.get(
+                warehouse=order.warehouse,
+                code="RECEIVING-01",
+            )
+            InventoryTransaction.objects.create(
+                customer_product=item.customer_product,
+                quantity=item.quantity,
+                # 使用枚举类型，避免魔法数字
+                type=InventoryTransactionType.INBOUND,
+                source=InventoryTransactionSource.INBOUND_ORDER,
+                source_foreign_id=order.id,
+                location_id=location.id,
+            )
+
+        order.status = InboundOrderStatus.RECEIVED
+        order.save()
+        messages.success(
+            request,
+            f"入库单 {order.code} 已收货成功！",
+        )
+        return redirect("inbound_detail", order_id=order.id)
+    except Exception:
+        logger.exception("Error while receiving inbound order %s", order_id)
+        raise
 
 
 # List all inbound orders
