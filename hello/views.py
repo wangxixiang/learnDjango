@@ -25,6 +25,7 @@ from hello.models import (
     InboundItem,
     InventoryTransaction,
 )
+from hello.services.operation_log import create_operation_log
 
 print("http://127.0.0.1:8000/hello/VSCode")
 print("http://127.0.0.1:8000/admin")
@@ -57,11 +58,16 @@ def inbound_receive(request, order_id):
             return redirect("inbound_detail", order_id=order.id)
 
         items = order.items.all()
+        items_count = 0
+        total_quantity = 0
         location = Location.objects.get(
             warehouse=order.warehouse,
             code="RECEIVING-01",
         )
         for item in items:
+            items_count += 1
+            total_quantity += item.quantity
+
             # 查询或者新增
             inventory, created = Inventory.objects.get_or_create(
                 location_id=location.id,
@@ -91,6 +97,19 @@ def inbound_receive(request, order_id):
 
         order.status = InboundOrderStatus.RECEIVED
         order.save()
+        create_operation_log(
+            operation_type="INBOUND_RECEIVE",
+            module="INBOUND",
+            object_type="InboundOrder",
+            object_id=order.id,
+            object_code=order.code,
+            description="完成入库收货",
+            operator=request.user if request.user.is_authenticated else None,
+            details={
+                "items_count": items_count,
+                "total_quantity": total_quantity,
+            },
+        )
         messages.success(
             request,
             f"入库单 {order.code} 已收货成功！",

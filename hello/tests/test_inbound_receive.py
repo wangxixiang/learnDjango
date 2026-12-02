@@ -13,6 +13,7 @@ from hello.models import (
     CustomerProduct,
     Warehouse,
     InboundOrder,
+    OperationLog,
 )
 
 
@@ -139,3 +140,39 @@ class InboundReceiveTest(TestCase):
         self.assertEqual(InventoryTransaction.objects.count(), transaction_count_before)
         self.assertEqual(self.order.status, InboundOrderStatus.DRAFT)
         self.assertEqual(Inventory.objects.count(), 1)
+
+    def test_regular_receive_creates_operation_log(self):
+        self.client.post(reverse("inbound_receive", args=[self.order.id]))
+
+        operation_logs = OperationLog.objects.filter(
+            object_type="InboundOrder",
+            object_id=self.order.id,
+        )
+        self.assertEqual(operation_logs.count(), 1)
+
+        operation_log = operation_logs.get()
+        self.assertEqual(operation_log.operation_type, "INBOUND_RECEIVE")
+        self.assertEqual(operation_log.module, "INBOUND")
+        self.assertEqual(operation_log.object_type, "InboundOrder")
+        self.assertEqual(operation_log.object_id, self.order.id)
+        self.assertEqual(operation_log.object_code, self.order.code)
+        self.assertIsNone(operation_log.operator_id)
+        self.assertEqual(
+            operation_log.details,
+            {"items_count": 1, "total_quantity": 1},
+        )
+
+    def test_receive_rolls_back_when_operation_log_creation_fails(self):
+        with patch(
+            "hello.views.create_operation_log",
+            side_effect=RuntimeError("Simulated operation log creation failure"),
+        ):
+            with self.assertRaises(RuntimeError):
+                self.client.post(reverse("inbound_receive", args=[self.order.id]))
+
+        self.order.refresh_from_db()
+
+        self.assertEqual(self.order.status, InboundOrderStatus.DRAFT)
+        self.assertEqual(Inventory.objects.count(), 0)
+        self.assertEqual(InventoryTransaction.objects.count(), 0)
+        self.assertEqual(OperationLog.objects.count(), 0)
