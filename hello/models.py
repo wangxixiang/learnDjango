@@ -1,4 +1,5 @@
 from django.db import models
+from django.conf import settings
 
 # =========================
 # 1. Customer 客户
@@ -322,3 +323,41 @@ class InventoryTransaction(models.Model):
 
     def __str__(self):
         return f"{self.customer_product.customer_sku} - {self.quantity}"
+
+
+# =========================
+# 12. OperationLog 操作日志
+# =========================
+
+
+class OperationLog(models.Model):
+    """记录用户对业务对象执行的操作，便于追踪和审计。"""
+
+    id = models.BigAutoField(primary_key=True)
+
+    # 执行操作的用户；用户被删除后保留日志记录。
+    operator = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name="operation_logs",
+    )
+
+    # 操作类型及其所属业务模块。
+    operation_type = models.CharField(max_length=50)
+    module = models.CharField(max_length=30)
+
+    # 被操作对象的模型类型、数据库主键和业务编码。
+    object_type = models.CharField(max_length=50)
+    object_id = models.BigIntegerField()
+    object_code = models.CharField(max_length=100)
+
+    # 面向用户的操作摘要及额外结构化信息。
+    description = models.CharField(max_length=255)
+    details = models.JSONField(default=dict)
+
+    # 日志创建时间，由数据库模型自动写入。
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.object_code} - {self.operation_type}"
