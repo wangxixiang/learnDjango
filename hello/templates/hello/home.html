@@ -20,7 +20,10 @@
    <a href="{% url 'inventory_list' %}">
         库存列表
     </a>
-    
+    <form method="post" action="/accounts/logout/">
+    {% csrf_token %}
+    <button type="submit">退出登录</button>
+</form>
     
 </body>
 
