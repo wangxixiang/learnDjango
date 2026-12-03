@@ -9,6 +9,7 @@ from django.http import HttpResponse, request
 from django.db import transaction
 from django.db.models import Count, Sum
 from django.core.paginator import Paginator
+from django.contrib.auth.decorators import permission_required
 
 from hello.models import (
     Inventory,
@@ -304,6 +305,10 @@ def inbound_detail(request, order_id):
     )
 
 
+@permission_required(
+    "hello.view_inventory",
+    raise_exception=True,
+)
 def inventory_list(request):
     custommer_sku = request.GET.get("customer_sku", "")
     product_name = request.GET.get("product_name", "")
