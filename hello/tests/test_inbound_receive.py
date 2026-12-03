@@ -1,3 +1,4 @@
+from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 from unittest.mock import patch
@@ -8,6 +9,8 @@ from hello.models import (
     Inventory,
     InventoryStatus,
     InventoryTransaction,
+    InventoryTransactionSource,
+    InventoryTransactionType,
     Location,
     Product,
     CustomerProduct,
@@ -19,6 +22,12 @@ from hello.models import (
 
 class InboundReceiveTest(TestCase):
     def setUp(self):
+        self.user = get_user_model().objects.create_user(
+            username="inbound_receive_user",
+            password="test-password",
+        )
+        self.client.force_login(self.user)
+
         # 1. 创建测试客户
         self.customer = Customer.objects.create(name="测试客户")
 
@@ -45,6 +54,7 @@ class InboundReceiveTest(TestCase):
             code="TEST-IN-001",
             customer=self.customer,
             warehouse=self.warehouse,
+            status=InboundOrderStatus.DRAFT,
         )
 
         # 6. 创建入库单明细
@@ -65,6 +75,7 @@ class InboundReceiveTest(TestCase):
         beforeInventoryTransactionCount = InventoryTransaction.objects.all().count()
         # 1. 发送收货请求
         response = self.client.post(reverse("inbound_receive", args=[self.order.id]))
+        self.assertEqual(response.url, reverse("inbound_detail", args=[self.order.id]))
         afterInventoryCount = Inventory.objects.get(
             location=self.location,
             customer_product=self.order.items.first().customer_product,
@@ -85,11 +96,31 @@ class InboundReceiveTest(TestCase):
         self.assertEqual(1, afterInventoryTransactionCount)
         self.assertEqual(self.order.status, InboundOrderStatus.RECEIVED)
 
+        inventory = Inventory.objects.get(
+            location=self.location,
+            customer_product=self.customer_product,
+            status=InventoryStatus.AVAILABLE,
+        )
+        self.assertEqual(inventory.quantity, self.item.quantity)
+
+        inventory_transaction = InventoryTransaction.objects.get(
+            source=InventoryTransactionSource.INBOUND_ORDER,
+            source_foreign_id=self.order.id,
+        )
+        self.assertEqual(inventory_transaction.customer_product, self.customer_product)
+        self.assertEqual(inventory_transaction.quantity, self.item.quantity)
+        self.assertEqual(inventory_transaction.type, InventoryTransactionType.INBOUND)
+        self.assertEqual(inventory_transaction.source, InventoryTransactionSource.INBOUND_ORDER)
+        self.assertEqual(inventory_transaction.source_foreign_id, self.order.id)
+        self.assertEqual(inventory_transaction.location, self.location)
+
     def test_receive_with_duplicate(self):
         # 1. 发送第一次收货请求
         response1 = self.client.post(reverse("inbound_receive", args=[self.order.id]))
+        self.assertEqual(response1.url, reverse("inbound_detail", args=[self.order.id]))
         # 2. 发送第二次收货请求
         response2 = self.client.post(reverse("inbound_receive", args=[self.order.id]))
+        self.assertEqual(response2.url, reverse("inbound_detail", args=[self.order.id]))
 
         # 从数据库重新读取数据，更新当前 self.order 对象的字段值
         self.order.refresh_from_db()
@@ -112,6 +143,21 @@ class InboundReceiveTest(TestCase):
             InventoryTransaction.objects.get().location,
             self.location,
         )
+        self.assertEqual(
+            InventoryTransaction.objects.filter(
+                source=InventoryTransactionSource.INBOUND_ORDER,
+                source_foreign_id=self.order.id,
+            ).count(),
+            1,
+        )
+        self.assertEqual(
+            OperationLog.objects.filter(
+                object_type="InboundOrder",
+                object_id=self.order.id,
+                operation_type="INBOUND_RECEIVE",
+            ).count(),
+            1,
+        )
 
     # 测试mock patch，模拟库存流水创建失败，确保事务回滚
     def test_receive_rolls_back_when_inventory_transaction_creation_fails(self):
@@ -128,10 +174,11 @@ class InboundReceiveTest(TestCase):
             "hello.views.InventoryTransaction.objects.create",
             # side_effect 参数指定了一个异常，当调用该方法时会抛出这个异常
             side_effect=RuntimeError("Simulated inventory transaction failure"),
-        ):
+        ) as create_transaction:
             # 使用 assertRaises 上下文管理器来捕获异常，确保在事务中抛出异常时，事务会回滚
             with self.assertRaises(RuntimeError):
                 self.client.post(reverse("inbound_receive", args=[self.order.id]))
+            create_transaction.assert_called_once()
 
         inventory.refresh_from_db()
         self.order.refresh_from_db()
@@ -140,6 +187,12 @@ class InboundReceiveTest(TestCase):
         self.assertEqual(InventoryTransaction.objects.count(), transaction_count_before)
         self.assertEqual(self.order.status, InboundOrderStatus.DRAFT)
         self.assertEqual(Inventory.objects.count(), 1)
+        self.assertFalse(
+            OperationLog.objects.filter(
+                object_type="InboundOrder",
+                object_id=self.order.id,
+            ).exists()
+        )
 
     def test_regular_receive_creates_operation_log(self):
         self.client.post(reverse("inbound_receive", args=[self.order.id]))
@@ -156,7 +209,7 @@ class InboundReceiveTest(TestCase):
         self.assertEqual(operation_log.object_type, "InboundOrder")
         self.assertEqual(operation_log.object_id, self.order.id)
         self.assertEqual(operation_log.object_code, self.order.code)
-        self.assertIsNone(operation_log.operator_id)
+        self.assertEqual(operation_log.operator_id, self.user.id)
         self.assertEqual(
             operation_log.details,
             {"items_count": 1, "total_quantity": 1},
@@ -166,9 +219,10 @@ class InboundReceiveTest(TestCase):
         with patch(
             "hello.views.create_operation_log",
             side_effect=RuntimeError("Simulated operation log creation failure"),
-        ):
+        ) as create_log:
             with self.assertRaises(RuntimeError):
                 self.client.post(reverse("inbound_receive", args=[self.order.id]))
+            create_log.assert_called_once()
 
         self.order.refresh_from_db()
 

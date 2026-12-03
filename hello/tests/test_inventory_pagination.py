@@ -1,3 +1,5 @@
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Permission
 from django.test import TestCase
 from django.urls import reverse
 
@@ -14,6 +16,17 @@ from hello.models import (
 
 class InventoryPaginationTest(TestCase):
     def setUp(self):
+        user = get_user_model().objects.create_user(
+            username="inventory_pagination_user",
+            password="test-password",
+        )
+        inventory_permission = Permission.objects.get(
+            content_type__app_label="hello",
+            codename="view_inventory",
+        )
+        user.user_permissions.add(inventory_permission)
+        self.client.force_login(user)
+
         self.customer = Customer.objects.create(name="Pagination customer")
         self.warehouse = Warehouse.objects.create(name="Pagination warehouse")
         self.location = Location.objects.create(

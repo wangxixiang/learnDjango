@@ -148,6 +148,43 @@ ADMINLTE = {
     "assets_mode": "static",
     "title": "WMS",
     "logo": "WMS",
+    "logo_alt_text": "WMS",
+    "menu": [
+        {
+            "text": "首页",
+            "route": "home",
+            "icon": "bi bi-house",
+        },
+        {
+            "text": "入库管理",
+            "icon": "bi bi-box-seam",
+            "submenu": [
+                {
+                    "text": "入库单列表",
+                    "route": "inbound_list",
+                    "icon": "bi bi-list-ul",
+                },
+                {
+                    "text": "新建入库单",
+                    "route": "inbound_create",
+                    "icon": "bi bi-plus-square",
+                },
+            ],
+        },
+        {
+            "text": "库存管理",
+            "icon": "bi bi-boxes",
+            "can": "hello.view_inventory",
+            "submenu": [
+                {
+                    "text": "库存列表",
+                    "route": "inventory_list",
+                    "icon": "bi bi-boxes",
+                    "can": "hello.view_inventory",
+                },
+            ],
+        },
+    ],
 }
 
 

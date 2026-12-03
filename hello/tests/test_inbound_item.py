@@ -1,3 +1,4 @@
+from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 from hello.models import (
@@ -16,6 +17,12 @@ from django.db import IntegrityError, transaction
 class InboundItemTest(TestCase):
     # 每个测试方法执行前都会调用setup方法
     def setUp(self):
+        user = get_user_model().objects.create_user(
+            username="inbound_item_user",
+            password="test-password",
+        )
+        self.client.force_login(user)
+
         # 1. 创建测试客户
         self.customer = Customer.objects.create(name="测试客户")
         self.customerB = Customer.objects.create(name="测试客户B")

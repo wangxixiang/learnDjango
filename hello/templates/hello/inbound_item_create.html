@@ -1,88 +1,56 @@
-<!DOCTYPE html>
-<html>
+{% extends "hello/base.html" %}
 
-<head>
-    <meta charset="UTF-8">
-    <title>添加入库明细</title>
-    <style>
-        .message {
-            padding: 12px 16px;
-            margin: 12px 0;
-            border-radius: 6px;
-            font-size: 16px;
-        }
+{% block title %}添加入库明细{% endblock %}
 
-        .message.success {
-            color: #166534;
-            background-color: #dcfce7;
-            border: 1px solid #86efac;
-        }
+{% block page_title %}添加入库明细{% endblock %}
 
-        .message.warning {
-            color: #854d0e;
-            background-color: #fef3c7;
-            border: 1px solid #fcd34d;
-        }
-    </style>
-</head>
-
-<body>
-    {% comment %} 显示带颜色的消息 {% endcomment %}
-        {% if messages %}
-            {% for message in messages %}
-                <div class="message {{ message.tags }}">
-                    {{ message }}
+{% block content %}
+<div class="container-fluid">
+    <div class="card">
+        <div class="card-header">
+            <h2 class="h5 card-title mb-0">入库单信息</h2>
+        </div>
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-12 col-md-6">
+                    <div class="text-body-secondary">入库单号</div>
+                    <div class="fw-semibold">{{ order.code }}</div>
                 </div>
-            {% endfor %}
-        {% endif %}
-    <h1>添加入库明细</h1>
+                <div class="col-12 col-md-6">
+                    <div class="text-body-secondary">客户</div>
+                    <div class="fw-semibold">{{ order.customer.name }}</div>
+                </div>
+            </div>
+        </div>
+    </div>
 
-    <p>
-        入库单号：{{ order.code }}
-    </p>
-
-    <p>
-        客户：{{ order.customer.name }}
-    </p>
-
-    <form method="post">
-
-        {% csrf_token %}
-
-        <p>
-            <label>商品：</label>
-
-            <select name="customer_product" required>
-
-                {% for product in customer_products %}
-
-                <option value="{{ product.id }}">
-                    {{ product.customer_sku }} - {{ product.name }}
-                </option>
-
-                {% endfor %}
-
-            </select>
-        </p>
-
-        <p>
-            <label>数量：</label>
-
-            <input type="number" name="quantity" min="1" required>
-        </p>
-
-        <button type="submit">
-            添加
-        </button>
-
-    </form>
-
-    <p>
-        <a href="{% url 'inbound_list' %}">
-            返回入库单列表
-        </a>
-    </p>
-
-</body>
-
-</html>
+    <div class="card">
+        <div class="card-header">
+            <h2 class="h5 card-title mb-0">明细信息</h2>
+        </div>
+        <div class="card-body">
+            <form method="post">
+                {% csrf_token %}
+                <div class="row g-3">
+                    <div class="col-12 col-lg-8">
+                        <label class="form-label" for="customer_product">商品</label>
+                        <select class="form-select" id="customer_product" name="customer_product" required>
+                            {% for product in customer_products %}
+                            <option value="{{ product.id }}">{{ product.customer_sku }} - {{ product.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-12 col-lg-4">
+                        <label class="form-label" for="quantity">数量</label>
+                        <input class="form-control" id="quantity" type="number" name="quantity" min="1" required>
+                    </div>
+                    <div class="col-12">
+                        <button class="btn btn-primary" type="submit">添加</button>
+                        <a class="btn btn-outline-secondary ms-2" href="{% url 'inbound_list' %}">返回入库单列表</a>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}

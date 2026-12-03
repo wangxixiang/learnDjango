@@ -1,122 +1,135 @@
-<!DOCTYPE html>
-<html>
+{% extends "hello/base.html" %}
 
-<head>
-    <meta charset="UTF-8">
-    <title>入库单</title>
-</head>
+{% block title %}入库单列表{% endblock %}
 
-<body>
+{% block page_title %}入库单列表{% endblock %}
 
-    <h1>入库单</h1>
+{% block content %}
+<div class="container-fluid">
+    <div class="card">
+        <div class="card-header">
+            <h2 class="h5 card-title mb-0">搜索与筛选</h2>
+        </div>
+        <div class="card-body">
+            <form method="get">
+                <div class="row g-3 align-items-end">
+                    <div class="col-12 col-md-6 col-xl-3">
+                        <label class="form-label" for="inbound_number">入库单号</label>
+                        <input class="form-control" id="inbound_number" type="text" name="inbound_number" value="{{ inbound_number }}">
+                    </div>
+                    <div class="col-12 col-md-6 col-xl-2">
+                        <label class="form-label" for="customer_id">客户</label>
+                        <select class="form-select" id="customer_id" name="customer_id">
+                            <option value="">全部客户</option>
+                            {% for customer in customers %}
+                            <option value="{{ customer.id }}" {% if customer.id|stringformat:"s" == customer_id %}selected{% endif %}>{{ customer.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-12 col-md-6 col-xl-2">
+                        <label class="form-label" for="warehouse_id">仓库</label>
+                        <select class="form-select" id="warehouse_id" name="warehouse_id">
+                            <option value="">全部仓库</option>
+                            {% for warehouse in warehouses %}
+                            <option value="{{ warehouse.id }}" {% if warehouse.id|stringformat:"s" == warehouse_id %}selected{% endif %}>{{ warehouse.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-12 col-md-6 col-xl-2">
+                        <label class="form-label" for="status">状态</label>
+                        <select class="form-select" id="status" name="status">
+                            <option value="">全部状态</option>
+                            {% for value, label in status_choices %}
+                            <option value="{{ value }}" {% if value|stringformat:"s" == status %}selected{% endif %}>{{ label }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-12 col-md-6 col-xl-1">
+                        <label class="form-label" for="page_size">每页显示</label>
+                        <select class="form-select" id="page_size" name="page_size" onchange="this.form.submit()">
+                            {% for size in page_size_choices %}
+                            <option value="{{ size }}" {% if size == page_size %}selected{% endif %}>{{ size }} 条</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-12 col-xl-2 d-flex gap-2">
+                        <button class="btn btn-primary" type="submit">查询</button>
+                        <a class="btn btn-outline-secondary" href="{% url 'inbound_list' %}">清空</a>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
 
-    <form method="get">
-        <label for="inbound_number">入库单号</label>
-        <input id="inbound_number" type="text" name="inbound_number" value="{{ inbound_number }}">
+    <div class="card">
+        <div class="card-header">
+            <h2 class="h5 card-title mb-0">入库单</h2>
+        </div>
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="table table-striped table-hover align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th scope="col">入库单号</th>
+                            <th scope="col">客户</th>
+                            <th scope="col">仓库</th>
+                            <th scope="col">状态</th>
+                            <th scope="col">Item 条数</th>
+                            <th scope="col">产品数</th>
+                            <th scope="col">操作</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for order in inbound_orders %}
+                        <tr>
+                            <td><a href="{% url 'inbound_detail' order.id %}">{{ order.code }}</a></td>
+                            <td>{{ order.customer.name }}</td>
+                            <td>{{ order.warehouse.name }}</td>
+                            <td>
+                                <span class="badge {% if order.status == 1 %}text-bg-secondary{% elif order.status == 2 %}text-bg-info{% elif order.status == 3 %}text-bg-warning{% elif order.status == 4 %}text-bg-success{% elif order.status == 5 %}text-bg-dark{% elif order.status == 6 %}text-bg-danger{% else %}text-bg-secondary{% endif %}">
+                                    {{ order.get_status_display }}
+                                </span>
+                            </td>
+                            <td>{{ order.item_count }}</td>
+                            {% comment %}Default value remains 0, as in the original list.{% endcomment %}
+                            <td>{{ order.total_quantity|default:0 }}</td>
+                            <td><a class="btn btn-sm btn-outline-primary" href="{% url 'inbound_item_create' order.id %}">添加明细</a></td>
+                        </tr>
+                        {% empty %}
+                        <tr><td class="text-center text-body-secondary py-4" colspan="7">没有找到符合条件的入库单。</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        <div class="card-footer d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3">
+            <span>第 {{ page_obj.number }} 页 / 共 {{ paginator.num_pages }} 页；符合条件的总记录数：{{ paginator.count }}</span>
+            <nav aria-label="入库单分页">
+                <ul class="pagination pagination-sm mb-0 flex-wrap">
+                    {% if page_obj.has_previous %}
+                    <li class="page-item"><a class="page-link" href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page={{ page_obj.previous_page_number }}">上一页</a></li>
+                    {% else %}
+                    <li class="page-item disabled"><span class="page-link">上一页</span></li>
+                    {% endif %}
 
-        <label for="customer_id">客户</label>
-        <select id="customer_id" name="customer_id">
-            <option value="">全部客户</option>
-            {% for customer in customers %}
-            <option value="{{ customer.id }}" {% if customer.id|stringformat:"s" == customer_id %}selected{% endif %}>{{ customer.name }}</option>
-            {% endfor %}
-        </select>
+                    {% for page_number in page_numbers %}
+                        {% if page_number == "ellipsis" %}
+                        <li class="page-item disabled"><span class="page-link" aria-hidden="true">…</span></li>
+                        {% elif page_number == page_obj.number %}
+                        <li class="page-item active"><span class="page-link" aria-current="page">{{ page_number }}</span></li>
+                        {% else %}
+                        <li class="page-item"><a class="page-link" href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page={{ page_number }}">{{ page_number }}</a></li>
+                        {% endif %}
+                    {% endfor %}
 
-        <label for="warehouse_id">仓库</label>
-        <select id="warehouse_id" name="warehouse_id">
-            <option value="">全部仓库</option>
-            {% for warehouse in warehouses %}
-            <option value="{{ warehouse.id }}" {% if warehouse.id|stringformat:"s" == warehouse_id %}selected{% endif %}>{{ warehouse.name }}</option>
-            {% endfor %}
-        </select>
-
-        <label for="status">状态</label>
-        <select id="status" name="status">
-            <option value="">全部状态</option>
-            {% for value, label in status_choices %}
-            <option value="{{ value }}" {% if value|stringformat:"s" == status %}selected{% endif %}>{{ label }}</option>
-            {% endfor %}
-        </select>
-
-        <label for="page_size">每页显示</label>
-        <select id="page_size" name="page_size" onchange="this.form.submit()">
-            {% for size in page_size_choices %}
-            <option value="{{ size }}" {% if size == page_size %}selected{% endif %}>{{ size }} 条</option>
-            {% endfor %}
-        </select>
-
-        <button type="submit">查询</button>
-        <a href="{% url 'inbound_list' %}">清空</a>
-    </form>
-
-    <table border="1">
-
-        <tr>
-            <th>入库单号</th>
-            <th>客户</th>
-            <th>仓库</th>
-            <th>状态</th>
-            <th>item条数</th>
-            <th>产品数</th>
-            <th>操作</th>
-        </tr>
-
-        {% for order in inbound_orders %}
-
-        <tr>
-            <td>
-
-                <a href="{% url 'inbound_detail' order.id %}">
-                    {{ order.code }}
-                </a>
-
-            </td>
-            <td>{{ order.customer.name}}</td>
-            <td>{{ order.warehouse.name }}</td>
-            <td>{{ order.get_status_display }}</td>
-            <td>{{ order.item_count }}</td>
-            {% comment %} 默认值是0 {% endcomment %}
-            <td>{{ order.total_quantity|default:0 }}</td>
-            <td>
-                <a href="{% url 'inbound_item_create' order.id %}">
-                    添加明细
-                </a>
-            </td>
-        </tr>
-
-        {% endfor %}
-
-        {% if not inbound_orders %}
-        <tr><td colspan="7">没有找到符合条件的入库单。</td></tr>
-        {% endif %}
-
-    </table>
-
-    <nav aria-label="Inbound order pagination">
-        <p>第 {{ page_obj.number }} 页 / 共 {{ paginator.num_pages }} 页；符合条件的总记录数：{{ paginator.count }}</p>
-        {% if page_obj.has_previous %}
-        <a href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page={{ page_obj.previous_page_number }}">上一页</a>
-        {% else %}
-        <span aria-disabled="true">上一页</span>
-        {% endif %}
-
-        {% for page_number in page_numbers %}
-            {% if page_number == "ellipsis" %}
-            <span aria-hidden="true">...</span>
-            {% elif page_number == page_obj.number %}
-            <strong aria-current="page">{{ page_number }}</strong>
-            {% else %}
-            <a href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page={{ page_number }}">{{ page_number }}</a>
-            {% endif %}
-        {% endfor %}
-
-        {% if page_obj.has_next %}
-        <a href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page={{ page_obj.next_page_number }}">下一页</a>
-        {% else %}
-        <span aria-disabled="true">下一页</span>
-        {% endif %}
-    </nav>
-
-</body>
-
-</html>
+                    {% if page_obj.has_next %}
+                    <li class="page-item"><a class="page-link" href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page={{ page_obj.next_page_number }}">下一页</a></li>
+                    {% else %}
+                    <li class="page-item disabled"><span class="page-link">下一页</span></li>
+                    {% endif %}
+                </ul>
+            </nav>
+        </div>
+    </div>
+</div>
+{% endblock %}

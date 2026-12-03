@@ -1,71 +1,46 @@
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="UTF-8">
-    <title>新建入库单</title>
-</head>
+{% extends "hello/base.html" %}
 
-<body>
+{% block title %}新建入库单{% endblock %}
 
-<h1>新建入库单</h1>
+{% block page_title %}新建入库单{% endblock %}
 
-<form method="post">
-
-    {% csrf_token %}
-
-    <p>
-        <label>入库单号：</label>
-
-        <input
-            type="text"
-            name="code"
-            required
-        >
-    </p>
-
-    <p>
-        <label>客户：</label>
-
-        <select name="customer" required>
-
-            {% for customer in customers %}
-
-                <option value="{{ customer.id }}">
-                    {{ customer.name }}
-                </option>
-
-            {% endfor %}
-
-        </select>
-    </p>
-
-    <p>
-        <label>仓库：</label>
-
-        <select name="warehouse" required>
-
-            {% for warehouse in warehouses %}
-
-                <option value="{{ warehouse.id }}">
-                    {{ warehouse.name }}
-                </option>
-
-            {% endfor %}
-
-        </select>
-    </p>
-
-    <button type="submit">
-        保存
-    </button>
-
-</form>
-
-<p>
-    <a href="{% url 'inbound_list' %}">
-        返回入库单列表
-    </a>
-</p>
-
-</body>
-</html>
+{% block content %}
+<div class="container-fluid">
+    <div class="card">
+        <div class="card-header">
+            <h2 class="h5 card-title mb-0">入库单信息</h2>
+        </div>
+        <div class="card-body">
+            <form method="post">
+                {% csrf_token %}
+                <div class="row g-3">
+                    <div class="col-12 col-lg-6">
+                        <label class="form-label" for="code">入库单号</label>
+                        <input class="form-control" id="code" type="text" name="code" required>
+                    </div>
+                    <div class="col-12 col-lg-6">
+                        <label class="form-label" for="customer">客户</label>
+                        <select class="form-select" id="customer" name="customer" required>
+                            {% for customer in customers %}
+                            <option value="{{ customer.id }}">{{ customer.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-12 col-lg-6">
+                        <label class="form-label" for="warehouse">仓库</label>
+                        <select class="form-select" id="warehouse" name="warehouse" required>
+                            {% for warehouse in warehouses %}
+                            <option value="{{ warehouse.id }}">{{ warehouse.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-12">
+                        <button class="btn btn-primary" type="submit">保存</button>
+                        <a class="btn btn-outline-secondary ms-2" href="{% url 'inbound_list' %}">返回入库单列表</a>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}

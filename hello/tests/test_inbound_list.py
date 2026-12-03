@@ -1,3 +1,4 @@
+from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
@@ -6,6 +7,12 @@ from hello.models import Customer, InboundOrder, InboundStatus, Warehouse
 
 class InboundListTest(TestCase):
     def setUp(self):
+        user = get_user_model().objects.create_user(
+            username="inbound_list_user",
+            password="test-password",
+        )
+        self.client.force_login(user)
+
         self.customer_a = Customer.objects.create(name="Customer A")
         self.customer_b = Customer.objects.create(name="Customer B")
         self.warehouse_a = Warehouse.objects.create(name="Warehouse A")
