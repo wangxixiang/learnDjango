@@ -88,7 +88,7 @@ class InboundItemTest(TestCase):
         self.assertEqual(self.order.items.count(), before_count)
 
     # 抽取出方法，注意前缀
-    def assert_invalid_quantity(self, quantity):
+    def assert_invalid_quantity(self, quantity, expected_message):
         url = reverse(
             "inbound_item_create",
             args=[self.order.id],
@@ -106,21 +106,25 @@ class InboundItemTest(TestCase):
 
         self.assertEqual(response.status_code, 302)
         self.assertEqual(self.order.items.count(), before_count)
+        form_response = self.client.get(response.url)
+        self.assertEqual(form_response.status_code, 200)
+        self.assertContains(form_response, expected_message)
+        self.assertContains(form_response, "alert-warning")
 
     def test_negative_quantity_rejected(self):
-        self.assert_invalid_quantity("-5")
+        self.assert_invalid_quantity("-5", "数量必须大于 0。")
 
     def test_non_integer_quantity_rejected(self):
-        self.assert_invalid_quantity("abc")
+        self.assert_invalid_quantity("abc", "数量必须是大于 0 的整数。")
 
     def test_empty_quantity_rejected(self):
-        self.assert_invalid_quantity("")
+        self.assert_invalid_quantity("", "数量必须是大于 0 的整数。")
 
     def test_zero_quantity_rejected(self):
-        self.assert_invalid_quantity("0")
+        self.assert_invalid_quantity("0", "数量必须大于 0。")
 
     def test_decimal_quantity_rejected(self):
-        self.assert_invalid_quantity("2.5")
+        self.assert_invalid_quantity("2.5", "数量必须是大于 0 的整数。")
 
     def test_valid_quantity_accepted(self):
         url = reverse("inbound_item_create", args=[self.order.id])

@@ -114,13 +114,24 @@ class InboundReceiveTest(TestCase):
         self.assertEqual(inventory_transaction.source_foreign_id, self.order.id)
         self.assertEqual(inventory_transaction.location, self.location)
 
+        detail_response = self.client.get(response.url)
+        self.assertEqual(detail_response.status_code, 200)
+        self.assertContains(detail_response, f"入库单 {self.order.code} 已收货成功！")
+        self.assertContains(detail_response, "alert-success")
+
     def test_receive_with_duplicate(self):
         # 1. 发送第一次收货请求
         response1 = self.client.post(reverse("inbound_receive", args=[self.order.id]))
         self.assertEqual(response1.url, reverse("inbound_detail", args=[self.order.id]))
         # 2. 发送第二次收货请求
+        first_detail_response = self.client.get(response1.url)
+        self.assertEqual(first_detail_response.status_code, 200)
         response2 = self.client.post(reverse("inbound_receive", args=[self.order.id]))
         self.assertEqual(response2.url, reverse("inbound_detail", args=[self.order.id]))
+        second_detail_response = self.client.get(response2.url)
+        self.assertEqual(second_detail_response.status_code, 200)
+        self.assertContains(second_detail_response, "该入库单已处理，不能重复收货。")
+        self.assertContains(second_detail_response, "alert-warning")
 
         # 从数据库重新读取数据，更新当前 self.order 对象的字段值
         self.order.refresh_from_db()
