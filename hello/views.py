@@ -9,7 +9,9 @@ from django.http import HttpResponse, request
 from django.db import transaction
 from django.db.models import Count, Sum
 from django.core.paginator import Paginator
-from django.contrib.auth.decorators import permission_required
+from django.core.exceptions import PermissionDenied
+from django.shortcuts import get_object_or_404
+from hello.business_security import _authorize_business
 
 from hello.models import (
     Inventory,
@@ -48,8 +50,9 @@ def home(request):
 @transaction.atomic
 def inbound_receive(request, order_id):
     try:
-
-        order = InboundOrder.objects.get(id=order_id)
+        _authorize_business(request, "receive_inbound_orders", write=True)
+        order = get_object_or_404(InboundOrder.objects.filter(warehouse=request.current_warehouse), id=order_id)
+        before_state={"status": order.status, "warehouse_id": order.warehouse_id}
 
         if request.method != "POST":
             return redirect("inbound_detail", order_id=order.id)
@@ -106,10 +109,9 @@ def inbound_receive(request, order_id):
             object_code=order.code,
             description="完成入库收货",
             operator=request.user if request.user.is_authenticated else None,
-            details={
-                "items_count": items_count,
-                "total_quantity": total_quantity,
-            },
+            details={"items_count": items_count, "total_quantity": total_quantity},
+            before_state=before_state,
+            after_state={"status": order.status, "warehouse_id": order.warehouse_id},
         )
         messages.success(
             request,
@@ -123,12 +125,13 @@ def inbound_receive(request, order_id):
 
 # List all inbound orders
 def inbound_list(request):
+    _authorize_business(request, "view_inbound_orders")
     inbound_number = request.GET.get("inbound_number", "")
     customer_id = request.GET.get("customer_id", "")
     warehouse_id = request.GET.get("warehouse_id", "")
     status = request.GET.get("status", "")
 
-    inbound_orders = InboundOrder.objects.annotate(
+    inbound_orders = InboundOrder.objects.filter(warehouse=request.current_warehouse).annotate(
         # 好简洁呀，这么简单就加了两个字段，一个是从表的条数，一个是从表某个字段的求和
         item_count=Count("items"),
         total_quantity=Sum("items__quantity"),
@@ -194,19 +197,20 @@ def inbound_list(request):
             "warehouse_id": warehouse_id,
             "status": status,
             "customers": Customer.objects.all(),
-            "warehouses": Warehouse.objects.all(),
+            "warehouses": Warehouse.objects.filter(pk=request.current_warehouse.pk),
             "status_choices": InboundStatus.choices,
         },
     )
 
 
+@transaction.atomic
 def inbound_create(request):
-
+    _authorize_business(request, "create_inbound_orders", write=True)
     if request.method == "POST":
 
         code = request.POST.get("code")
         customer_id = request.POST.get("customer")
-        warehouse_id = request.POST.get("warehouse")
+        warehouse_id = request.current_warehouse.pk
 
         InboundOrder.objects.create(
             code=code,
@@ -218,7 +222,7 @@ def inbound_create(request):
         return redirect("inbound_list")
 
     customers = Customer.objects.all()
-    warehouses = Warehouse.objects.all()
+    warehouses = Warehouse.objects.filter(pk=request.current_warehouse.pk)
 
     return render(
         request,
@@ -230,9 +234,10 @@ def inbound_create(request):
     )
 
 
+@transaction.atomic
 def inbound_item_create(request, order_id):
-    # 上来先获取是哪个order
-    order = InboundOrder.objects.get(id=order_id)
+    _authorize_business(request, "edit_inbound_orders", write=True)
+    order = get_object_or_404(InboundOrder.objects.filter(warehouse=request.current_warehouse), id=order_id)
 
     print("进入此页面的方法: " + request.method)
     # 保存的逻辑
@@ -289,8 +294,8 @@ def inbound_item_create(request, order_id):
 
 
 def inbound_detail(request, order_id):
-
-    order = InboundOrder.objects.get(id=order_id)
+    _authorize_business(request, "view_inbound_orders")
+    order = get_object_or_404(InboundOrder.objects.filter(warehouse=request.current_warehouse), id=order_id)
 
     items = order.items.all()
     can_receive = order.status == InboundOrderStatus.DRAFT
@@ -305,11 +310,8 @@ def inbound_detail(request, order_id):
     )
 
 
-@permission_required(
-    "hello.view_inventory",
-    raise_exception=True,
-)
 def inventory_list(request):
+    _authorize_business(request, "view_inventory_wms")
     custommer_sku = request.GET.get("customer_sku", "")
     product_name = request.GET.get("product_name", "")
     customer_id = request.GET.get("customer_id", "")
@@ -317,9 +319,9 @@ def inventory_list(request):
     location_code = request.GET.get("location_code", "")
     status = request.GET.get("status", "")
 
-    inventories = Inventory.objects.all()
+    inventories = Inventory.objects.filter(location__warehouse=request.current_warehouse)
     customers = Customer.objects.all()
-    warehouses = Warehouse.objects.all()
+    warehouses = Warehouse.objects.filter(pk=request.current_warehouse.pk)
 
     if custommer_sku:
         inventories = inventories.filter(customer_product__customer_sku=custommer_sku)

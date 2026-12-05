@@ -11,7 +11,7 @@ from hello.test_data.common import validate_prefix
 class SeedTestDataCommandTest(TestCase):
     def setUp(self):
         self.customer = Customer.objects.create(name="Seed test customer")
-        self.warehouse = Warehouse.objects.create(name="Seed test warehouse")
+        self.warehouse = Warehouse.objects.create(name="Seed test warehouse",code="SEED-TEST",warehouse_type="OWNED",country="DE",postal_code="10115",city="Berlin",street_address="Seed 1")
 
     def run_command(self, *args, **kwargs):
         output = StringIO()

@@ -10,6 +10,8 @@ def create_operation_log(
     description,
     operator=None,
     details=None,
+    before_state=None,
+    after_state=None,
 ):
     """创建并返回一条操作日志记录。"""
     if details is None:
@@ -24,5 +26,7 @@ def create_operation_log(
         description=description,
         operator=operator,
         details=details,
+        before_state=before_state or {},
+        after_state=after_state or {},
     )
     return operation_log

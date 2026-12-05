@@ -1,8 +1,8 @@
 from django.contrib.auth import get_user_model
-from django.contrib.auth.models import Permission
 from django.test import TestCase
 from django.urls import reverse
 
+from hello.tests.management_utils import grant_wms_access
 from hello.models import (
     Customer,
     CustomerProduct,
@@ -20,15 +20,11 @@ class InventoryPaginationTest(TestCase):
             username="inventory_pagination_user",
             password="test-password",
         )
-        inventory_permission = Permission.objects.get(
-            content_type__app_label="hello",
-            codename="view_inventory",
-        )
-        user.user_permissions.add(inventory_permission)
         self.client.force_login(user)
 
         self.customer = Customer.objects.create(name="Pagination customer")
-        self.warehouse = Warehouse.objects.create(name="Pagination warehouse")
+        self.warehouse = Warehouse.objects.create(name="Pagination warehouse",code="PAGINATION",warehouse_type="OWNED",country="DE",postal_code="10115",city="Berlin",street_address="Test 1")
+        grant_wms_access(user, self.warehouse, "view_inventory_wms")
         self.location = Location.objects.create(
             warehouse=self.warehouse,
             code="RECEIVING-01",
@@ -91,4 +87,3 @@ class InventoryPaginationTest(TestCase):
         self.assertEqual(len(out_of_range.context["inventories"]), 1)
         self.assertEqual(invalid.status_code, 200)
         self.assertEqual(invalid.context["page_obj"].number, 1)
-

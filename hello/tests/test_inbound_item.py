@@ -12,6 +12,7 @@ from hello.models import (
     InboundOrder,
 )
 from django.db import IntegrityError, transaction
+from hello.tests.management_utils import grant_wms_access
 
 
 class InboundItemTest(TestCase):
@@ -21,6 +22,8 @@ class InboundItemTest(TestCase):
             username="inbound_item_user",
             password="test-password",
         )
+        user.wms_profile.user_type = "NORMAL_USER"
+        user.wms_profile.save(update_fields=["user_type"])
         self.client.force_login(user)
 
         # 1. 创建测试客户
@@ -54,7 +57,8 @@ class InboundItemTest(TestCase):
         )
 
         # 4. 创建仓库
-        self.warehouse = Warehouse.objects.create(name="测试仓库")
+        self.warehouse = Warehouse.objects.create(name="测试仓库",code="TEST-ITEM",warehouse_type="OWNED",country="CN",postal_code="00000",city="Test",street_address="Test 1")
+        grant_wms_access(user, self.warehouse, "view_inbound_orders", "edit_inbound_orders")
 
         # 5. 创建入库单
         self.order = InboundOrder.objects.create(

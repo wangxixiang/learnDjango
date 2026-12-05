@@ -1,0 +1,3 @@
+{% extends "hello/base.html" %}
+{% block page_title %}历史入库单 {{ order.code }}（只读）{% endblock %}
+{% block content %}<div class="container-fluid"><p>仓库：{{ order.warehouse.code }} · {{ order.warehouse.name }} · 已停用（历史只读）</p><p>客户：{{ order.customer }}；状态：{{ order.get_status_display }}</p><table class="table"><tr><th>SKU</th><th>商品</th><th>数量</th></tr>{% for item in items %}<tr><td>{{ item.customer_product.customer_sku }}</td><td>{{ item.customer_product.name }}</td><td>{{ item.quantity }}</td></tr>{% endfor %}</table><a href="{% url 'historical_inbound' %}?warehouse_id={{ order.warehouse_id }}">返回</a></div>{% endblock %}

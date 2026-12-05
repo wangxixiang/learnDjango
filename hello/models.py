@@ -67,9 +67,151 @@ class CustomerProduct(models.Model):
 class Warehouse(models.Model):
     id = models.BigAutoField(primary_key=True)
     name = models.CharField(max_length=100)
+    version = models.PositiveIntegerField(default=1)
+    code = models.CharField(max_length=30, unique=True)
+    warehouse_type = models.CharField(max_length=20, choices=[("OWNED", "自营仓"), ("THIRD_PARTY", "第三方仓"), ("FBA", "FBA 中转仓"), ("RETURNS", "退货仓")])
+    country = models.CharField(max_length=100)
+    postal_code = models.CharField(max_length=30)
+    city = models.CharField(max_length=100)
+    street_address = models.CharField(max_length=255)
+    contact_name = models.CharField(max_length=150, blank=True, default="")
+    contact_phone = models.CharField(max_length=30, blank=True, default="")
+    area = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    notes = models.TextField(blank=True, default="")
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(null=True, blank=True)
 
     def __str__(self):
         return self.name
+
+
+class UserProfile(models.Model):
+    class UserType(models.TextChoices):
+        PENDING = "PENDING", "待确认"
+        SUPER_ADMIN = "SUPER_ADMIN", "超级管理员"
+        SYSTEM_ADMIN = "SYSTEM_ADMIN", "系统管理员"
+        NORMAL_USER = "NORMAL_USER", "普通员工"
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="wms_profile"
+    )
+    user_type = models.CharField(
+        max_length=20, choices=UserType.choices, default=UserType.PENDING
+    )
+    full_name = models.CharField(max_length=150, blank=True, null=True)
+    phone = models.CharField(max_length=30, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    version = models.PositiveIntegerField(default=1)
+    auth_version = models.PositiveIntegerField(default=1)
+    failed_login_count = models.PositiveSmallIntegerField(default=0)
+    locked_until = models.DateTimeField(blank=True, null=True)
+    is_manually_locked = models.BooleanField(default=False)
+    manual_lock_reason = models.TextField(blank=True, default="")
+    temporary_password_expires_at = models.DateTimeField(blank=True, null=True)
+    must_change_password = models.BooleanField(default=False)
+    warehouses = models.ManyToManyField(Warehouse, blank=True, related_name="authorized_profiles")
+    last_warehouse = models.ForeignKey(
+        Warehouse, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="current_profiles",
+    )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user_type"],
+                condition=models.Q(user_type="SUPER_ADMIN"),
+                name="unique_wms_super_admin_profile",
+            )
+        ]
+
+    def __str__(self):
+        return self.full_name or self.user.get_username()
+
+
+class WMSRole(models.Model):
+    class RoleType(models.TextChoices):
+        SYSTEM_PRESET = "SYSTEM_PRESET", "系统预置角色"
+        ADMINISTRATOR = "ADMINISTRATOR", "管理员角色"
+        BUSINESS = "BUSINESS", "普通业务角色"
+
+    group = models.OneToOneField(
+        "auth.Group", on_delete=models.PROTECT, related_name="wms_role"
+    )
+    role_type = models.CharField(max_length=20, choices=RoleType.choices)
+    description = models.CharField(max_length=255, blank=True, default="")
+    is_active = models.BooleanField(default=True)
+    version = models.PositiveIntegerField(default=1)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return self.group.name
+
+
+class WMSPermissionAnchor(models.Model):
+    """Permission holder for the fixed, reviewable WMS permission catalog."""
+
+    class Meta:
+        default_permissions = ()
+        permissions = [
+            ("manage_users", "Can manage WMS users"),
+            ("manage_roles", "Can manage WMS roles"),
+            ("manage_warehouses", "Can manage WMS warehouses"),
+            ("view_inbound_orders", "Can view inbound orders"),
+            ("create_inbound_orders", "Can create inbound orders"),
+            ("edit_inbound_orders", "Can edit inbound orders"),
+            ("receive_inbound_orders", "Can receive inbound orders"),
+            ("view_inventory_wms", "Can view WMS inventory"),
+            ("adjust_inventory", "Can adjust inventory"),
+            ("move_inventory", "Can move inventory"),
+            ("stocktake_inventory", "Can stocktake inventory"),
+            ("freeze_inventory", "Can freeze inventory"),
+            ("unfreeze_inventory", "Can unfreeze inventory"),
+            ("view_outbound_orders", "Can view outbound orders"),
+            ("edit_outbound_orders", "Can edit outbound orders"),
+            ("ship_outbound_orders", "Can ship outbound orders"),
+        ]
+
+    def __str__(self):
+        return "WMS Permission Catalog"
+
+
+class WarehouseCodeReservation(models.Model):
+    warehouse = models.ForeignKey(Warehouse, on_delete=models.PROTECT, related_name="code_reservations")
+    code = models.CharField(max_length=30, unique=True)
+    is_current = models.BooleanField(default=True)
+    reserved_at = models.DateTimeField(auto_now_add=True)
+
+
+class RoleNameReservation(models.Model):
+    role = models.ForeignKey(
+        WMSRole, on_delete=models.PROTECT, related_name="name_reservations"
+    )
+    name = models.CharField(max_length=150, unique=True)
+    is_current = models.BooleanField(default=True)
+    reserved_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return self.name
+
+
+class WMSInstallationState(models.Model):
+    singleton = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
+    initialized = models.BooleanField(default=False)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(singleton=1), name="wms_installation_singleton_only"
+            )
+        ]
+
+    def save(self, *args, **kwargs):
+        self.singleton = 1
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("WMS installation state cannot be deleted")
 
 
 # =========================
@@ -355,9 +497,19 @@ class OperationLog(models.Model):
     # 面向用户的操作摘要及额外结构化信息。
     description = models.CharField(max_length=255)
     details = models.JSONField(default=dict)
+    before_state = models.JSONField(default=dict, blank=True)
+    after_state = models.JSONField(default=dict, blank=True)
 
     # 日志创建时间，由数据库模型自动写入。
     created_at = models.DateTimeField(auto_now_add=True)
+
+    def save(self, *args, **kwargs):
+        if self.pk and OperationLog.objects.filter(pk=self.pk).exists():
+            raise ValueError("Operation logs are append-only")
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("Operation logs cannot be deleted")
 
     def __str__(self):
         return f"{self.object_code} - {self.operation_type}"

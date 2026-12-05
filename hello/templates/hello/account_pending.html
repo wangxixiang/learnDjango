@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>账号待确认</title></head>
+<body>
+  <main>
+    <h1>账号待确认</h1>
+    <p>管理员确认你的账号身份并完成授权后，即可使用 WMS。</p>
+    <form method="post" action="{% url 'logout' %}">
+      {% csrf_token %}
+      <button type="submit">退出登录</button>
+    </form>
+  </main>
+</body>
+</html>

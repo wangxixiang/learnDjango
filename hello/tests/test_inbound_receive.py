@@ -2,6 +2,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 from unittest.mock import patch
+from hello.tests.management_utils import grant_wms_access
 from hello.models import (
     Customer,
     InboundItem,
@@ -26,6 +27,8 @@ class InboundReceiveTest(TestCase):
             username="inbound_receive_user",
             password="test-password",
         )
+        self.user.wms_profile.user_type = "NORMAL_USER"
+        self.user.wms_profile.save(update_fields=["user_type"])
         self.client.force_login(self.user)
 
         # 1. 创建测试客户
@@ -47,7 +50,8 @@ class InboundReceiveTest(TestCase):
         )
 
         # 4. 创建仓库
-        self.warehouse = Warehouse.objects.create(name="测试仓库")
+        self.warehouse = Warehouse.objects.create(name="测试仓库",code="TEST-RECEIVE",warehouse_type="OWNED",country="CN",postal_code="00000",city="Test",street_address="Test 1")
+        grant_wms_access(self.user, self.warehouse, "view_inbound_orders", "create_inbound_orders", "edit_inbound_orders", "receive_inbound_orders")
 
         # 5. 创建入库单
         self.order = InboundOrder.objects.create(

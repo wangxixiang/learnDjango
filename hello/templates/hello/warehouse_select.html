@@ -1,0 +1,3 @@
+{% extends "hello/base.html" %}
+{% block page_title %}选择当前工作仓库{% endblock %}
+{% block content %}<div class="container-fluid"><form method="post">{% csrf_token %}<select name="warehouse_id" required><option value="">请选择</option>{% for w in warehouses %}<option value="{{ w.pk }}">{{ w.code }} · {{ w.name }}</option>{% endfor %}</select><button>进入</button></form>{% if request.user.wms_profile.user_type == "SUPER_ADMIN" and not warehouses %}<p><a class="btn btn-primary" href="{% url 'warehouse_bootstrap' %}">初始化首个仓库</a></p>{% endif %}</div>{% endblock %}

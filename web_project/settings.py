@@ -33,13 +33,13 @@ ALLOWED_HOSTS = []
 INSTALLED_APPS = [
     "django_components",
     "django_adminlte4",
-    "django.contrib.admin",
+    "hello.apps.WMSAdminConfig",
+    "hello.apps.HelloConfig",
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
-    "hello",
 ]
 
 MIDDLEWARE = [
@@ -49,8 +49,11 @@ MIDDLEWARE = [
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "hello.middleware.LoginRequiredMiddleware",
+    "hello.middleware.AccountSecurityMiddleware",
+    "hello.middleware.CurrentWarehouseMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "hello.middleware.DatabaseContentionMiddleware",
 ]
 
 ROOT_URLCONF = "web_project.urls"
@@ -111,12 +114,16 @@ AUTH_PASSWORD_VALIDATORS = [
     },
     {
         "NAME": "django.contrib.auth.password_validation.MinimumLengthValidator",
+        "OPTIONS": {"min_length": 12},
     },
     {
         "NAME": "django.contrib.auth.password_validation.CommonPasswordValidator",
     },
     {
         "NAME": "django.contrib.auth.password_validation.NumericPasswordValidator",
+    },
+    {
+        "NAME": "hello.validators.WMSPasswordComplexityValidator",
     },
 ]
 
@@ -174,13 +181,13 @@ ADMINLTE = {
         {
             "text": "库存管理",
             "icon": "bi bi-boxes",
-            "can": "hello.view_inventory",
+            "can": "hello.view_inventory_wms",
             "submenu": [
                 {
                     "text": "库存列表",
                     "route": "inventory_list",
                     "icon": "bi bi-boxes",
-                    "can": "hello.view_inventory",
+                    "can": "hello.view_inventory_wms",
                 },
             ],
         },
@@ -232,3 +239,6 @@ LOGGING = {
 LOGIN_URL = "/accounts/login/"
 LOGIN_REDIRECT_URL = "/"
 LOGOUT_REDIRECT_URL = "/accounts/login/"
+
+# WMS-aware links are rendered from the shared authorization service in hello/base.html.
+ADMINLTE["menu"] = [{"text": "首页", "route": "home", "icon": "bi bi-house"}]
