@@ -1,4 +1,255 @@
 {% extends "adminlte/page.html" %}
+{% load adminlte %}
 {% block title %}XIXI WMS{% endblock %}
-{% block content_header %}<div class="app-content-header"><div class="container-fluid"><h3 class="mb-0">{% block page_title %}XIXI WMS{% endblock %}</h3></div></div>{% endblock %}
+{% block body_class %}{% if request.GET.wms_tab %}wms-tab-page {% endif %}{% adminlte_body_classes %}{% endblock %}
+{% block extra_css %}
+<style>
+    body.wms-tab-page .app-header,
+    body.wms-tab-page .app-sidebar,
+    body.wms-tab-page .app-footer { display: none !important; }
+    body.wms-tab-page .app-main { margin-left: 0 !important; }
+    body.wms-tab-page .app-content { padding-top: 1rem; }
+    #wms-tab-strip { display: flex; flex: 1 1 auto; gap: .25rem; align-items: center; min-width: 0; overflow-x: auto; padding: 0 .5rem; border: 0; background: transparent; }
+    .wms-tab { display: inline-flex; flex: 0 0 auto; align-items: center; gap: .5rem; max-width: 13rem; height: 2.4rem; padding: .4rem .65rem; border: 1px solid #dee2e6; border-radius: .35rem; color: #495057; background: #e9ecef; cursor: pointer; white-space: nowrap; }
+    .wms-tab[aria-selected="true"] { color: #0d6efd; background: #fff; font-weight: 600; }
+    .wms-tab-label { overflow: hidden; text-overflow: ellipsis; }
+    .wms-tab-close { border: 0; padding: 0; color: #6c757d; background: transparent; font-size: 1rem; line-height: 1; }
+    .wms-tab-close:hover { color: #dc3545; }
+    #wms-tab-workspace { position: relative; min-height: calc(100vh - 220px); }
+    .wms-tab-frame { display: none; width: 100%; height: calc(100vh - 220px); min-height: 32rem; border: 0; background: #fff; }
+    .wms-tab-frame.is-active { display: block; }
+</style>
+{% endblock %}
+{% block content_header %}
+    {% if request.GET.wms_tab %}
+        <div class="app-content-header"><div class="container-fluid"><h3 class="mb-0">{% block page_title %}XIXI WMS{% endblock %}</h3></div></div>
+    {% endif %}
+{% endblock %}
 {% block content %}{% endblock %}
+{% block extra_js %}
+<script>
+(() => {
+    const isTabFrame = new URLSearchParams(location.search).has('wms_tab');
+    if (isTabFrame) return;
+
+    const main = document.querySelector('.app-main');
+    const tabStrip = document.getElementById('wms-tab-strip');
+    if (!main || !tabStrip) return;
+
+    const header = document.querySelector('.app-header > div');
+    const rightNav = header && header.querySelector('.navbar-nav.ms-auto');
+    if (header && rightNav) {
+        header.insertBefore(tabStrip, rightNav);
+        const warehouseContainer = document.getElementById('warehouse-switch-container');
+        const warehouseForm = warehouseContainer && warehouseContainer.querySelector('form');
+        if (warehouseForm) {
+            const navItem = document.createElement('li');
+            navItem.className = 'nav-item d-flex align-items-center px-1';
+            warehouseForm.className = 'd-flex align-items-center gap-1';
+            const select = warehouseForm.querySelector('select');
+            if (select) {
+                select.classList.remove('mb-2');
+                select.style.maxWidth = '11rem';
+                select.addEventListener('change', () => {
+                    if (select.value) warehouseForm.requestSubmit();
+                });
+            }
+            warehouseForm.addEventListener('submit', async event => {
+                event.preventDefault();
+                if (tabs.some(tab => tab.dirty) && !confirm('切换仓库会刷新已打开的页面，未保存的内容可能丢失。仍要继续吗？')) return;
+
+                const payload = new FormData(warehouseForm);
+                if (select) select.disabled = true;
+                try {
+                    const response = await fetch(warehouseForm.action, {
+                        method: 'POST',
+                        body: payload,
+                        credentials: 'same-origin',
+                        headers: {'X-Requested-With': 'XMLHttpRequest'},
+                    });
+                    if (!response.ok) throw new Error(`Warehouse selection failed: ${response.status}`);
+                    for (const tab of tabs) {
+                        try { tab.frame.contentWindow.location.reload(); } catch (_) { /* Keep the tab if it is not ready yet. */ }
+                    }
+                    const homeTab = tabs.find(tab => tab.pinned);
+                    if (homeTab) selectTab(homeTab.id);
+                } catch (_) {
+                    alert('切换仓库失败，请刷新页面后重试。');
+                } finally {
+                    if (select) select.disabled = false;
+                }
+            });
+            navItem.append(warehouseForm);
+            rightNav.prepend(navItem);
+            warehouseContainer.remove();
+        }
+    }
+
+    const shellHeader = main.querySelector('.app-content-header');
+    const shellContent = main.querySelector('.app-content');
+    const workspace = document.createElement('div');
+    workspace.id = 'wms-tab-workspace';
+    main.append(workspace);
+    if (shellHeader) shellHeader.hidden = true;
+    if (shellContent) shellContent.hidden = true;
+
+    const storageKey = `wms-open-tabs:${location.pathname}`;
+    const withFrameFlag = raw => {
+        const url = new URL(raw, location.href);
+        url.searchParams.set('wms_tab', '1');
+        return url.href;
+    };
+    const stripFrameFlag = raw => {
+        const url = new URL(raw, location.href);
+        url.searchParams.delete('wms_tab');
+        return url.pathname + url.search + url.hash;
+    };
+    const tabKey = raw => {
+        const url = new URL(raw, location.href);
+        return url.pathname === '/' ? '/' : stripFrameFlag(url.href);
+    };
+    const safeTitle = link => (link.innerText || link.getAttribute('aria-label') || 'WMS 页面').trim().replace(/\s+/g, ' ').slice(0, 60);
+    let restoredTabs = [];
+    let activeKey = null;
+    try {
+        const saved = JSON.parse(sessionStorage.getItem(storageKey) || '{}');
+        restoredTabs = Array.isArray(saved.tabs) ? saved.tabs : [];
+        activeKey = typeof saved.active === 'string' ? saved.active : null;
+    } catch (_) { restoredTabs = []; }
+    restoredTabs = restoredTabs.filter(tab => tab && typeof tab.url === 'string' && typeof tab.title === 'string').slice(0, 20);
+    let tabs = [];
+    let activeId = null;
+
+    const save = () => sessionStorage.setItem(storageKey, JSON.stringify({active: activeId ? tabKey(tabs.find(tab => tab.id === activeId)?.url || '') : null, tabs: tabs.map(({id, url, title}) => ({id, url, title}))}));
+    const selectTab = id => {
+        activeId = id;
+        for (const tab of tabs) {
+            tab.button.setAttribute('aria-selected', String(tab.id === id));
+            tab.frame.classList.toggle('is-active', tab.id === id);
+        }
+        save();
+    };
+    const closeTab = id => {
+        const tab = tabs.find(item => item.id === id);
+        if (!tab || tab.pinned) return;
+        if (tab.dirty && !confirm('此页面有尚未提交的修改。关闭后这些内容会丢失，仍要关闭吗？')) return;
+        const index = tabs.indexOf(tab);
+        tab.frame.remove();
+        tab.button.remove();
+        tabs.splice(index, 1);
+        if (!tabs.length) {
+            openTab('/', '首页');
+        } else if (activeId === id) {
+            selectTab(tabs[Math.max(0, index - 1)].id);
+        }
+        save();
+    };
+    const openTab = (rawUrl, title) => {
+        const url = new URL(rawUrl, location.href);
+        if (url.origin !== location.origin) return;
+        const isHome = url.pathname === '/';
+        if (isHome) {
+            url.search = '';
+            url.hash = '';
+            title = '首页';
+        }
+        const key = tabKey(url.href);
+        let tab = tabs.find(item => tabKey(item.url) === key);
+        if (!tab) {
+            const id = `wms-tab-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+            const button = document.createElement('div');
+            button.className = 'wms-tab';
+            button.setAttribute('role', 'tab');
+            const label = document.createElement('span');
+            label.className = 'wms-tab-label';
+            label.textContent = isHome ? '首页' : (title || 'WMS 页面');
+            button.append(label);
+            if (!isHome) {
+                const closeButton = document.createElement('button');
+                closeButton.className = 'wms-tab-close';
+                closeButton.type = 'button';
+                closeButton.setAttribute('aria-label', '关闭标签');
+                closeButton.textContent = '×';
+                button.append(closeButton);
+                closeButton.addEventListener('click', event => { event.stopPropagation(); closeTab(id); });
+            }
+            button.addEventListener('click', event => { if (!event.target.closest('.wms-tab-close')) selectTab(id); });
+            const frame = document.createElement('iframe');
+            frame.className = 'wms-tab-frame';
+            frame.title = title || 'WMS 页面';
+            frame.loading = 'eager';
+            frame.src = withFrameFlag(url.href);
+            tab = {id, url: stripFrameFlag(url.href), title: isHome ? '首页' : (title || 'WMS 页面'), button, frame, dirty: false, pinned: isHome};
+            tabs.push(tab);
+            tabStrip.append(button);
+            workspace.append(frame);
+            frame.addEventListener('load', () => {
+                try {
+                    const child = frame.contentWindow;
+                    const current = new URL(child.location.href);
+                    if (current.origin === location.origin && current.searchParams.get('wms_tab') !== '1') {
+                        current.searchParams.set('wms_tab', '1');
+                        child.location.replace(current.href);
+                    }
+                } catch (_) { /* A non-WMS destination is left to the browser. */ }
+            });
+            save();
+        }
+        selectTab(tab.id);
+    };
+    window.addEventListener('message', event => {
+        if (event.origin !== location.origin || !event.data) return;
+        if (event.data.type === 'wms-open-tab') openTab(event.data.url, event.data.title);
+        if (event.data.type === 'wms-tab-dirty') {
+            const tab = tabs.find(item => item.frame.contentWindow === event.source);
+            if (tab) tab.dirty = Boolean(event.data.dirty);
+        }
+    });
+    document.addEventListener('click', event => {
+        const link = event.target.closest('a[href]');
+        if (!link || link.target === '_blank' || event.ctrlKey || event.metaKey || event.shiftKey || event.button !== 0) return;
+        if (!link.closest('.app-sidebar, #navigation') && !link.hasAttribute('data-wms-tab-link')) return;
+        const target = new URL(link.href, location.href);
+        if (target.origin !== location.origin) return;
+        event.preventDefault();
+        openTab(target.href, safeTitle(link));
+    });
+    window.addEventListener('beforeunload', event => {
+        if (tabs.some(tab => tab.dirty)) { event.preventDefault(); event.returnValue = ''; }
+    });
+
+    const initialUrl = location.pathname + location.search + location.hash;
+    const initialTitle = new URL(initialUrl, location.href).pathname === '/'
+        ? '首页'
+        : (shellHeader && shellHeader.innerText || 'WMS 页面').trim().replace(/\s+/g, ' ');
+    if (restoredTabs.length) {
+        for (const tab of restoredTabs) openTab(tab.url, tab.title);
+        if (!tabs.some(tab => tab.pinned)) openTab('/', '首页');
+        const activeTab = tabs.find(tab => tabKey(tab.url) === activeKey);
+        if (activeTab) selectTab(activeTab.id);
+    } else {
+        openTab('/', '首页');
+        if (tabKey(initialUrl) !== '/') openTab(initialUrl, initialTitle);
+    }
+})();
+</script>
+<script>
+if (new URLSearchParams(location.search).has('wms_tab')) {
+    document.addEventListener('click', event => {
+        const link = event.target.closest('.app-sidebar a[href], #navigation a[href], a[data-wms-tab-link]');
+        if (!link || link.target === '_blank' || event.ctrlKey || event.metaKey || event.shiftKey || event.button !== 0) return;
+        const url = new URL(link.href, location.href);
+        if (url.origin !== location.origin) return;
+        event.preventDefault();
+        parent.postMessage({type: 'wms-open-tab', url: url.href, title: (link.innerText || 'WMS 页面').trim()}, location.origin);
+    });
+    document.addEventListener('input', event => {
+        if (event.target.matches('input, select, textarea')) parent.postMessage({type: 'wms-tab-dirty', dirty: true}, location.origin);
+    });
+    document.addEventListener('change', event => {
+        if (event.target.matches('input, select, textarea')) parent.postMessage({type: 'wms-tab-dirty', dirty: true}, location.origin);
+    });
+    document.addEventListener('submit', () => parent.postMessage({type: 'wms-tab-dirty', dirty: false}, location.origin));
+}
+</script>
+{% endblock %}

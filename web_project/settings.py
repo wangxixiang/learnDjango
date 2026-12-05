@@ -241,5 +241,9 @@ LOGIN_URL = "/accounts/login/"
 LOGIN_REDIRECT_URL = "/"
 LOGOUT_REDIRECT_URL = "/accounts/login/"
 
+# The WMS workspace keeps open pages alive in same-origin iframes.
+# Django defaults to DENY, which prevents those workspace tabs from rendering.
+X_FRAME_OPTIONS = "SAMEORIGIN"
+
 # WMS-aware links are rendered from the shared authorization service in hello/base.html.
 ADMINLTE["menu"] = [{"text": "首页", "route": "home", "icon": "bi bi-house"}]

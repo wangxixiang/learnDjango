@@ -18,12 +18,12 @@
             </ul>
 
             {% if request.user.is_authenticated %}
-                <div class="px-3 py-2 border-top border-secondary border-opacity-25">
+                <div id="warehouse-switch-container" class="px-3 py-2 border-top border-secondary border-opacity-25">
                     {% wms_active_warehouses request.user as wms_warehouses %}
                     <form method="post" action="{% url 'warehouse_select' %}">
                         {% csrf_token %}
-                        <label class="form-label small mb-1" for="sidebar-warehouse">当前仓库</label>
-                        <select class="form-select form-select-sm mb-2" id="sidebar-warehouse" name="warehouse_id" aria-label="当前工作仓库">
+                        <label class="visually-hidden" for="sidebar-warehouse">当前仓库</label>
+                        <select class="form-select form-select-sm" id="sidebar-warehouse" name="warehouse_id" aria-label="当前工作仓库">
                             {% if request.current_warehouse %}
                                 {% for warehouse in wms_warehouses %}
                                     <option value="{{ warehouse.pk }}"{% if warehouse.pk == request.current_warehouse.pk %} selected{% endif %}>{{ warehouse.code }} · {{ warehouse.name }}</option>
@@ -35,7 +35,6 @@
                                 {% endfor %}
                             {% endif %}
                         </select>
-                        <button class="btn btn-sm btn-outline-light w-100" type="submit">切换仓库</button>
                     </form>
                 </div>
 
