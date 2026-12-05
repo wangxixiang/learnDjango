@@ -61,7 +61,7 @@ ROOT_URLCONF = "web_project.urls"
 TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",
-        "DIRS": [],
+        "DIRS": [BASE_DIR / "hello" / "templates"],
         "APP_DIRS": False,
         "OPTIONS": {
             "loaders": [
@@ -153,6 +153,7 @@ STATICFILES_FINDERS = [
 
 ADMINLTE = {
     "assets_mode": "static",
+    "sidebar_docs_url": None,
     "title": "WMS",
     "logo": "WMS",
     "logo_alt_text": "WMS",

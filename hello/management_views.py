@@ -289,7 +289,10 @@ def warehouse_toggle(request,warehouse_id):
 
 def warehouse_select(request):
     if request.method=="POST":
-        wid=request.POST.get("warehouse_id")
+        wid=request.POST.get("warehouse_id", "")
+        if not wid.isdecimal():
+            messages.error(request, "请选择一个有效的当前仓库。")
+            return redirect("warehouse_select")
         warehouse=get_object_or_404(accessible_warehouses(request.user),pk=wid)
         profile=request.user.wms_profile; profile.last_warehouse=warehouse; profile.save(update_fields=["last_warehouse"])
         return redirect("home")

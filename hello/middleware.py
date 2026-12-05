@@ -64,16 +64,20 @@ class AccountSecurityMiddleware(MiddlewareMixin):
         except Resolver404:
             route_name = None
 
+        # PENDING accounts have a stricter, mutually exclusive access flow:
+        # only the review notice and logout are available until an admin
+        # confirms the account. Do not send them into the password-change flow.
+        if profile.user_type == UserProfile.UserType.PENDING:
+            if route_name not in self.ALLOWED_FOR_PENDING:
+                return redirect("account_pending")
+            return None
+
         if profile.must_change_password:
             if profile.temporary_password_expires_at and profile.temporary_password_expires_at <= now:
                 if route_name not in self.ALLOWED_FOR_EXPIRED_TEMPORARY_PASSWORD:
                     return redirect("password_expired")
             elif route_name not in self.ALLOWED_FOR_FORCED_PASSWORD_CHANGE:
                 return redirect("password_change")
-
-        if profile.user_type == UserProfile.UserType.PENDING:
-            if route_name not in self.ALLOWED_FOR_PENDING:
-                return redirect("account_pending")
 
         return None
 from django.shortcuts import redirect
