@@ -190,6 +190,31 @@
                     if (current.origin === location.origin && current.searchParams.get('wms_tab') !== '1') {
                         current.searchParams.set('wms_tab', '1');
                         child.location.replace(current.href);
+                        return;
+                    }
+                    if (current.origin !== location.origin) return;
+                    const currentUrl = stripFrameFlag(current.href);
+                    const previousPath = new URL(tab.url, location.href).pathname;
+                    if (/^\/inbound\/\d+\/items\/create\/$/.test(previousPath) && current.pathname === '/inbound/') {
+                        tab.dirty = false;
+                        const listTab = tabs.find(item => item.id !== tab.id && tabKey(item.url) === tabKey(currentUrl));
+                        if (listTab) {
+                            listTab.frame.contentWindow.location.reload();
+                            closeTab(tab.id);
+                            selectTab(listTab.id);
+                        } else {
+                            tab.url = currentUrl;
+                            tab.title = '入库单列表';
+                            tab.frame.title = tab.title;
+                            const label = tab.button.querySelector('.wms-tab-label');
+                            if (label) label.textContent = tab.title;
+                            selectTab(tab.id);
+                        }
+                        return;
+                    }
+                    if (currentUrl !== tab.url) {
+                        tab.url = currentUrl;
+                        save();
                     }
                 } catch (_) { /* A non-WMS destination is left to the browser. */ }
             });
@@ -236,10 +261,12 @@
 <script>
 if (new URLSearchParams(location.search).has('wms_tab')) {
     document.addEventListener('click', event => {
-        const link = event.target.closest('.app-sidebar a[href], #navigation a[href], a[data-wms-tab-link]');
+        const link = event.target.closest('a[href]');
         if (!link || link.target === '_blank' || event.ctrlKey || event.metaKey || event.shiftKey || event.button !== 0) return;
+        if (link.hasAttribute('download') || link.getAttribute('href').startsWith('#')) return;
         const url = new URL(link.href, location.href);
         if (url.origin !== location.origin) return;
+        if (url.pathname === location.pathname && url.search === location.search && url.hash === location.hash) return;
         event.preventDefault();
         parent.postMessage({type: 'wms-open-tab', url: url.href, title: (link.innerText || 'WMS 页面').trim()}, location.origin);
     });

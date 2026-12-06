@@ -1,46 +1,130 @@
 {% extends "hello/base.html" %}
 
 {% block title %}新建入库单{% endblock %}
-
 {% block page_title %}新建入库单{% endblock %}
 
 {% block content %}
 <div class="container-fluid">
-    <div class="card">
-        <div class="card-header">
-            <h2 class="h5 card-title mb-0">入库单信息</h2>
+    <form method="post">
+        {% csrf_token %}
+        {% if errors %}
+        <div class="alert alert-danger" role="alert">
+            <ul class="mb-0">{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul>
         </div>
-        <div class="card-body">
-            <form method="post">
-                {% csrf_token %}
+        {% endif %}
+        <div class="card">
+            <div class="card-header"><h2 class="h5 card-title mb-0">入库单信息</h2></div>
+            <div class="card-body">
                 <div class="row g-3">
                     <div class="col-12 col-lg-6">
                         <label class="form-label" for="code">入库单号</label>
-                        <input class="form-control" id="code" type="text" name="code" required>
+                        <input class="form-control" id="code" type="text" name="code" maxlength="100" value="{{ code }}" required>
                     </div>
                     <div class="col-12 col-lg-6">
                         <label class="form-label" for="customer">客户</label>
                         <select class="form-select" id="customer" name="customer" required>
+                            <option value="">请选择客户</option>
                             {% for customer in customers %}
-                            <option value="{{ customer.id }}">{{ customer.name }}</option>
-                            {% endfor %}
-                        </select>
-                    </div>
-                    <div class="col-12 col-lg-6">
-                        <label class="form-label" for="warehouse">仓库</label>
-                        <select class="form-select" id="warehouse" name="warehouse" required>
-                            {% for warehouse in warehouses %}
-                            <option value="{{ warehouse.id }}">{{ warehouse.name }}</option>
+                            <option value="{{ customer.id }}" {% if selected_customer_id == customer.id|stringformat:"s" %}selected{% endif %}>{{ customer.name }}</option>
                             {% endfor %}
                         </select>
                     </div>
                     <div class="col-12">
-                        <button class="btn btn-primary" type="submit">保存</button>
-                        <a class="btn btn-outline-secondary ms-2" href="{% url 'inbound_list' %}">返回入库单列表</a>
+                        <span class="form-label d-block">仓库</span>
+                        <div class="form-control-plaintext">{{ current_warehouse.code }} · {{ current_warehouse.name }}</div>
                     </div>
                 </div>
-            </form>
+            </div>
         </div>
-    </div>
+
+        <div class="card">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h2 class="h5 card-title mb-0">商品明细</h2>
+                <button class="btn btn-outline-primary btn-sm" type="button" id="add-inbound-item">添加一行商品</button>
+            </div>
+            <div class="card-body">
+                <div class="row g-2 text-body-secondary small mb-2 d-none d-md-flex">
+                    <div class="col-md-7">商品</div><div class="col-md-3">数量</div><div class="col-md-2">操作</div>
+                </div>
+                <div id="inbound-item-rows">
+                    {% for row in item_rows %}
+                    <div class="row g-2 align-items-end mb-2 inbound-item-row">
+                        <div class="col-12 col-md-7">
+                            <label class="form-label d-md-none">商品</label>
+                            <select class="form-select product-select" name="customer_product" required>
+                                <option value="">请选择商品</option>
+                                {% for product in products %}
+                                <option value="{{ product.id }}" data-customer-id="{{ product.customer_id }}" {% if row.customer_product == product.id|stringformat:"s" %}selected{% endif %}>{{ product.customer.name }} · {{ product.customer_sku }} · {{ product.name }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-8 col-md-3">
+                            <label class="form-label d-md-none">数量</label>
+                            <input class="form-control" type="number" name="quantity" min="1" step="1" value="{{ row.quantity }}" placeholder="数量" required>
+                        </div>
+                        <div class="col-4 col-md-2">
+                            <button class="btn btn-outline-danger w-100 remove-inbound-item" type="button">移除</button>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+                <template id="inbound-item-row-template">
+                    <div class="row g-2 align-items-end mb-2 inbound-item-row">
+                        <div class="col-12 col-md-7">
+                            <label class="form-label d-md-none">商品</label>
+                            <select class="form-select product-select" name="customer_product" required>
+                                <option value="">请选择商品</option>
+                                {% for product in products %}
+                                <option value="{{ product.id }}" data-customer-id="{{ product.customer_id }}">{{ product.customer.name }} · {{ product.customer_sku }} · {{ product.name }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-8 col-md-3">
+                            <label class="form-label d-md-none">数量</label>
+                            <input class="form-control" type="number" name="quantity" min="1" step="1" placeholder="数量" required>
+                        </div>
+                        <div class="col-4 col-md-2"><button class="btn btn-outline-danger w-100 remove-inbound-item" type="button">移除</button></div>
+                    </div>
+                </template>
+                <p class="form-text mb-0">一个商品填写一行；同一商品请合并数量。</p>
+            </div>
+        </div>
+
+        <div class="d-flex gap-2 mb-4">
+            <button class="btn btn-primary" type="submit">创建入库单</button>
+            <a class="btn btn-outline-secondary" href="{% url 'inbound_list' %}">取消</a>
+        </div>
+    </form>
 </div>
+<script>
+(() => {
+    const customer = document.getElementById('customer');
+    const rows = document.getElementById('inbound-item-rows');
+    const template = document.getElementById('inbound-item-row-template');
+    const filterProducts = () => {
+        rows.querySelectorAll('.product-select').forEach(select => {
+            const previousValue = select.value;
+            select.querySelectorAll('option[data-customer-id]').forEach(option => {
+                option.hidden = Boolean(customer.value && option.dataset.customerId !== customer.value);
+            });
+            if (previousValue && select.selectedOptions[0]?.hidden) select.value = '';
+        });
+    };
+    document.getElementById('add-inbound-item').addEventListener('click', () => {
+        rows.append(template.content.cloneNode(true));
+        filterProducts();
+    });
+    rows.addEventListener('click', event => {
+        if (!event.target.classList.contains('remove-inbound-item')) return;
+        const row = event.target.closest('.inbound-item-row');
+        if (rows.querySelectorAll('.inbound-item-row').length > 1) row.remove();
+        else {
+            row.querySelector('select').value = '';
+            row.querySelector('input').value = '';
+        }
+    });
+    customer.addEventListener('change', filterProducts);
+    filterProducts();
+})();
+</script>
 {% endblock %}

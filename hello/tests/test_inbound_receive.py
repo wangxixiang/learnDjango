@@ -123,6 +123,22 @@ class InboundReceiveTest(TestCase):
         self.assertContains(detail_response, f"入库单 {self.order.code} 已收货成功！")
         self.assertContains(detail_response, "alert-success")
 
+    def test_receive_creates_missing_receiving_location(self):
+        self.location.delete()
+
+        response = self.client.post(reverse("inbound_receive", args=[self.order.id]))
+
+        self.assertEqual(response.status_code, 302)
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.status, InboundOrderStatus.RECEIVED)
+        location = Location.objects.get(warehouse=self.warehouse, code="RECEIVING-01")
+        inventory = Inventory.objects.get(
+            location=location,
+            customer_product=self.customer_product,
+            status=InventoryStatus.AVAILABLE,
+        )
+        self.assertEqual(inventory.quantity, self.item.quantity)
+
     def test_receive_with_duplicate(self):
         # 1. 发送第一次收货请求
         response1 = self.client.post(reverse("inbound_receive", args=[self.order.id]))

@@ -12,6 +12,7 @@ from django.core.paginator import Paginator
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404
 from hello.business_security import _authorize_business
+from hello.services.wms_permissions import has_wms_permission
 
 from hello.models import (
     Inventory,
@@ -64,7 +65,9 @@ def inbound_receive(request, order_id):
         items = order.items.all()
         items_count = 0
         total_quantity = 0
-        location = Location.objects.get(
+        # Older warehouses may not have had the receiving location created.
+        # Create it atomically so a valid receipt can still be completed.
+        location, _ = Location.objects.get_or_create(
             warehouse=order.warehouse,
             code="RECEIVING-01",
         )
@@ -84,11 +87,6 @@ def inbound_receive(request, order_id):
 
             inventory.quantity += item.quantity
             inventory.save()
-            # 这里写死了一个库位，虽然是查出来的
-            location = Location.objects.get(
-                warehouse=order.warehouse,
-                code="RECEIVING-01",
-            )
             InventoryTransaction.objects.create(
                 customer_product=item.customer_product,
                 quantity=item.quantity,
@@ -206,30 +204,96 @@ def inbound_list(request):
 @transaction.atomic
 def inbound_create(request):
     _authorize_business(request, "create_inbound_orders", write=True)
+    customers = Customer.objects.all().order_by("name")
+    products = CustomerProduct.objects.select_related("product", "customer").order_by("customer__name", "customer_sku")
+    errors = []
+    code = ""
+    customer_id = ""
+    item_rows = [{"customer_product": "", "quantity": ""}]
+
     if request.method == "POST":
+        code = request.POST.get("code", "").strip()
+        customer_id = request.POST.get("customer", "")
+        product_ids = request.POST.getlist("customer_product")
+        quantities = request.POST.getlist("quantity")
+        row_count = max(len(product_ids), len(quantities), 1)
+        item_rows = [
+            {
+                "customer_product": product_ids[index] if index < len(product_ids) else "",
+                "quantity": quantities[index] if index < len(quantities) else "",
+            }
+            for index in range(row_count)
+        ]
 
-        code = request.POST.get("code")
-        customer_id = request.POST.get("customer")
-        warehouse_id = request.current_warehouse.pk
+        customer = Customer.objects.filter(pk=customer_id).first() if customer_id.isdecimal() else None
+        if not code:
+            errors.append("请输入入库单号。")
+        elif len(code) > 100:
+            errors.append("入库单号不能超过 100 个字符。")
+        elif InboundOrder.objects.filter(code=code).exists():
+            errors.append("该入库单号已存在。")
+        if customer is None:
+            errors.append("请选择有效客户。")
+        if len(product_ids) != len(quantities):
+            errors.append("商品和数量信息不完整，请检查明细。")
 
-        InboundOrder.objects.create(
-            code=code,
-            customer_id=customer_id,
-            warehouse_id=warehouse_id,
-        )
+        customer_products = {
+            str(product.pk): product
+            for product in products.filter(customer_id=customer.pk)
+        } if customer else {}
+        selected_products = set()
+        cleaned_items = []
+        if len(product_ids) == len(quantities):
+            for index, (product_id, quantity_text) in enumerate(zip(product_ids, quantities), start=1):
+                if not product_id and not quantity_text:
+                    continue
+                if not product_id:
+                    errors.append(f"第 {index} 行请选择商品。")
+                    continue
+                product = customer_products.get(product_id)
+                if product is None:
+                    errors.append(f"第 {index} 行商品不属于所选客户。")
+                    continue
+                if product.pk in selected_products:
+                    errors.append(f"商品 {product.customer_sku} 重复，请合并到同一行。")
+                    continue
+                try:
+                    quantity = int(quantity_text)
+                except (TypeError, ValueError):
+                    errors.append(f"第 {index} 行数量必须是正整数。")
+                    continue
+                if quantity <= 0:
+                    errors.append(f"第 {index} 行数量必须大于 0。")
+                    continue
+                selected_products.add(product.pk)
+                cleaned_items.append((product, quantity))
+        if not cleaned_items:
+            errors.append("请至少添加一条有效商品明细。")
 
-        logger.info("Inbound order created successfully")
-        return redirect("inbound_list")
-
-    customers = Customer.objects.all()
-    warehouses = Warehouse.objects.filter(pk=request.current_warehouse.pk)
+        if not errors:
+            order = InboundOrder.objects.create(
+                code=code,
+                customer=customer,
+                warehouse=request.current_warehouse,
+            )
+            InboundItem.objects.bulk_create([
+                InboundItem(inbound_order=order, customer_product=product, quantity=quantity)
+                for product, quantity in cleaned_items
+            ])
+            messages.success(request, f"入库单 {order.code} 已创建，包含 {len(cleaned_items)} 条商品明细。")
+            return redirect("inbound_detail", order_id=order.pk)
 
     return render(
         request,
         "hello/inbound_create.html",
         {
             "customers": customers,
-            "warehouses": warehouses,
+            "products": products,
+            "selected_customer_id": customer_id,
+            "code": code,
+            "item_rows": item_rows,
+            "errors": errors,
+            "current_warehouse": request.current_warehouse,
         },
     )
 
@@ -298,7 +362,7 @@ def inbound_detail(request, order_id):
     order = get_object_or_404(InboundOrder.objects.filter(warehouse=request.current_warehouse), id=order_id)
 
     items = order.items.all()
-    can_receive = order.status == InboundOrderStatus.DRAFT
+    can_receive = (order.status == InboundOrderStatus.DRAFT and has_wms_permission(request.user, "receive_inbound_orders"))
     return render(
         request,
         "hello/inbound_detail.html",
