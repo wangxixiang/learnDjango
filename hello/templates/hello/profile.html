@@ -1,3 +1,21 @@
 {% extends "hello/base.html" %}
 {% block page_title %}个人资料{% endblock %}
-{% block content %}<div class="container-fluid"><form method="post">{% csrf_token %}<input type="hidden" name="version" value="{{ profile.version }}"><label>姓名<input name="full_name" value="{{ profile.full_name }}" required></label><label>电话<input name="phone" value="{{ profile.phone }}"></label><label>邮箱<input name="email" value="{{ request.user.email }}"></label>{% if request.user.wms_profile.user_type == "SUPER_ADMIN" %}<label>当前密码<input type="password" name="current_password" autocomplete="current-password" required></label><p><a href="{% url 'superadmin_password_change' %}">修改密码</a></p>{% endif %}<button>保存</button></form></div>{% endblock %}
+{% block content %}
+<div class="container-fluid">
+    <div class="card">
+        <div class="card-header"><h2 class="h5 card-title mb-0">个人资料</h2></div>
+        <div class="card-body">
+            <form method="post">
+                {% csrf_token %}<input type="hidden" name="version" value="{{ profile.version }}">
+                <div class="row g-3">
+                    <div class="col-12 col-lg-6"><label class="form-label" for="full_name">姓名</label><input class="form-control" id="full_name" name="full_name" value="{{ profile.full_name }}" required></div>
+                    <div class="col-12 col-lg-6"><label class="form-label" for="phone">电话</label><input class="form-control" id="phone" name="phone" value="{{ profile.phone }}"></div>
+                    <div class="col-12 col-lg-6"><label class="form-label" for="email">邮箱</label><input class="form-control" id="email" name="email" type="email" value="{{ request.user.email }}"></div>
+                    {% if request.user.wms_profile.user_type == "SUPER_ADMIN" %}<div class="col-12 col-lg-6"><label class="form-label" for="current_password">当前密码</label><input class="form-control" id="current_password" type="password" name="current_password" autocomplete="current-password" required><div class="form-text"><a href="{% url 'superadmin_password_change' %}">修改密码</a></div></div>{% endif %}
+                </div>
+                <div class="mt-4"><button class="btn btn-primary" type="submit">保存</button></div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}

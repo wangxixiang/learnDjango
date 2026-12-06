@@ -31,10 +31,26 @@ class InboundCreateTest(TestCase):
         })
 
         order = InboundOrder.objects.get(code="IN-CREATE-001")
-        self.assertRedirects(response, reverse("inbound_detail", args=[order.pk]), fetch_redirect_response=False)
+        self.assertRedirects(response, reverse("inbound_list"), fetch_redirect_response=False)
         self.assertEqual(order.items.count(), 2)
         self.assertEqual(order.items.get(customer_product=self.customer_product_a).quantity, 5)
         self.assertEqual(order.items.get(customer_product=self.customer_product_b).quantity, 3)
+
+    def test_tab_submission_returns_to_embedded_inbound_list(self):
+        response = self.client.post(self.url, {
+            "code": "IN-CREATE-TAB-001",
+            "customer": str(self.customer.pk),
+            "customer_product": [str(self.customer_product_a.pk)],
+            "quantity": ["2"],
+            "wms_tab": "1",
+        })
+
+        self.assertRedirects(
+            response,
+            f"{reverse('inbound_list')}?wms_tab=1",
+            fetch_redirect_response=False,
+        )
+        self.assertTrue(InboundOrder.objects.filter(code="IN-CREATE-TAB-001").exists())
 
     def test_rejects_product_from_another_customer_without_creating_order(self):
         response = self.client.post(self.url, {
@@ -79,3 +95,5 @@ class InboundCreateTest(TestCase):
         self.assertContains(response, "商品明细")
         self.assertContains(response, 'name="customer_product"')
         self.assertContains(response, 'name="quantity"')
+        tab_response = self.client.get(self.url, {"wms_tab": "1"})
+        self.assertContains(tab_response, '<input type="hidden" name="wms_tab" value="1">', html=True)

@@ -195,16 +195,19 @@
                     if (current.origin !== location.origin) return;
                     const currentUrl = stripFrameFlag(current.href);
                     const previousPath = new URL(tab.url, location.href).pathname;
-                    if (/^\/inbound\/\d+\/items\/create\/$/.test(previousPath) && current.pathname === '/inbound/') {
+                    const cameFromInboundEditor = previousPath === '/inbound/create/'
+                        || /^\/inbound\/\d+\/items\/create\/$/.test(previousPath);
+                    if (cameFromInboundEditor && current.pathname === '/inbound/') {
                         tab.dirty = false;
-                        const listTab = tabs.find(item => item.id !== tab.id && tabKey(item.url) === tabKey(currentUrl));
+                        const listTab = tabs.find(item => item.id !== tab.id
+                            && new URL(item.url, location.href).pathname === '/inbound/');
                         if (listTab) {
                             listTab.frame.contentWindow.location.reload();
                             closeTab(tab.id);
                             selectTab(listTab.id);
                         } else {
                             tab.url = currentUrl;
-                            tab.title = '入库单列表';
+                            tab.title = '入库单';
                             tab.frame.title = tab.title;
                             const label = tab.button.querySelector('.wms-tab-label');
                             if (label) label.textContent = tab.title;

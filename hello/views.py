@@ -11,6 +11,7 @@ from django.db.models import Count, Sum
 from django.core.paginator import Paginator
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404
+from django.urls import reverse
 from hello.business_security import _authorize_business
 from hello.services.wms_permissions import has_wms_permission
 
@@ -276,7 +277,10 @@ def inbound_create(request):
                 for product, quantity in cleaned_items
             ])
             messages.success(request, f"入库单 {order.code} 已创建，包含 {len(cleaned_items)} 条商品明细。")
-            return redirect("inbound_detail", order_id=order.pk)
+            list_url = reverse("inbound_list")
+            if request.POST.get("wms_tab") == "1" or request.GET.get("wms_tab") == "1":
+                list_url = f"{list_url}?wms_tab=1"
+            return redirect(list_url)
 
     return render(
         request,

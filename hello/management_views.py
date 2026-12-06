@@ -39,7 +39,7 @@ def _page(request, qs, template, context):
 def user_list(request):
     _gate(request,"manage_users")
     qs=User.objects.select_related("wms_profile").prefetch_related("groups","wms_profile__warehouses").order_by("username")
-    q=request.GET.get("q","").strip(); status=request.GET.get("status",""); kind=request.GET.get("user_type","")
+    q=request.GET.get("q","").strip(); status=request.GET.get("status",""); lock_status=request.GET.get("lock_status",""); kind=request.GET.get("user_type","")
     if not canonical_super_admin(request.user):
         qs=qs.filter(wms_profile__user_type__in=[UserProfile.UserType.NORMAL_USER,UserProfile.UserType.PENDING]).filter(
             Q(wms_profile__user_type=UserProfile.UserType.PENDING) | Q(wms_profile__warehouses__in=request.user.wms_profile.warehouses.values("pk"))
@@ -47,8 +47,11 @@ def user_list(request):
     if q: qs=qs.filter(username__icontains=q) | qs.filter(email__icontains=q) | qs.filter(wms_profile__full_name__icontains=q)
     if status=="active": qs=qs.filter(is_active=True)
     elif status=="disabled": qs=qs.filter(is_active=False)
+    locked=Q(wms_profile__is_manually_locked=True) | Q(wms_profile__locked_until__gt=timezone.now())
+    if lock_status=="locked": qs=qs.filter(locked)
+    elif lock_status=="unlocked": qs=qs.exclude(locked)
     if kind: qs=qs.filter(wms_profile__user_type=kind)
-    return _page(request,qs,"hello/user_list.html",{"q":q,"status":status,"user_type":kind,"user_type_choices":UserProfile.UserType.choices})
+    return _page(request,qs,"hello/user_list.html",{"q":q,"status":status,"lock_status":lock_status,"user_type":kind,"user_type_choices":UserProfile.UserType.choices,"now":timezone.now()})
 
 def user_create(request):
     _gate(request,"manage_users")
