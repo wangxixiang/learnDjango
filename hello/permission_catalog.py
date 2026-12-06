@@ -13,6 +13,7 @@ CATALOG = (
     PermissionSpec("manage_users", "用户管理", "管理用户", system=True),
     PermissionSpec("manage_roles", "角色管理", "管理角色", system=True),
     PermissionSpec("manage_warehouses", "仓库管理", "管理仓库", system=True),
+    PermissionSpec("view_operation_logs", "系统管理", "查看操作日志", system=True),
     PermissionSpec("view_inbound_orders", "入库管理", "查看入库单"),
     PermissionSpec("create_inbound_orders", "入库管理", "创建入库单", "view_inbound_orders"),
     PermissionSpec("edit_inbound_orders", "入库管理", "编辑入库单", "view_inbound_orders"),

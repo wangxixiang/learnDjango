@@ -55,6 +55,8 @@
                         {% if can_roles %}<li class="nav-item"><a class="nav-link" href="{% url 'role_list' %}"><i class="nav-icon bi bi-person-gear"></i><p>角色</p></a></li>{% endif %}
                         {% wms_can request.user "manage_warehouses" as can_warehouses %}
                         {% if can_warehouses %}<li class="nav-item"><a class="nav-link" href="{% url 'warehouse_list' %}"><i class="nav-icon bi bi-buildings"></i><p>仓库</p></a></li>{% endif %}
+                        {% wms_can request.user "view_operation_logs" as can_operation_logs %}
+                        {% if can_operation_logs %}<li class="nav-item"><a class="nav-link" href="{% url 'operation_log_list' %}"><i class="nav-icon bi bi-journal-text"></i><p>操作日志</p></a></li>{% endif %}
                         {% wms_can request.user "view_inbound_orders" as can_inbound_history %}
                         {% if can_inbound_history %}<li class="nav-item"><a class="nav-link" href="{% url 'historical_inbound' %}"><i class="nav-icon bi bi-clock-history"></i><p>历史入库</p></a></li>{% endif %}
                         {% wms_can request.user "view_inventory_wms" as can_inventory_history %}

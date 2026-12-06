@@ -35,7 +35,7 @@ def granted_codenames(user):
         return set(BY_CODE)
     try:
         if user.wms_profile.user_type == UserProfile.UserType.SYSTEM_ADMIN:
-            return {"manage_users", "manage_roles", "manage_warehouses"}
+            return {"manage_users", "manage_roles", "manage_warehouses", "view_operation_logs"}
     except UserProfile.DoesNotExist:
         return set()
     groups = user.groups.filter(wms_role__is_active=True).exclude(wms_role__role_type="SYSTEM_PRESET")

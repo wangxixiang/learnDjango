@@ -12,6 +12,7 @@ from django.core.paginator import Paginator
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
+from django.utils.dateparse import parse_date
 from hello.business_security import _authorize_business
 from hello.services.wms_permissions import has_wms_permission
 
@@ -128,8 +129,21 @@ def inbound_list(request):
     inbound_number = request.GET.get("inbound_number", "")
     customer_id = request.GET.get("customer_id", "")
     status = request.GET.get("status", "")
+    date_from = request.GET.get("date_from", "")
+    date_to = request.GET.get("date_to", "")
 
-    inbound_orders = InboundOrder.objects.filter(warehouse=request.current_warehouse).annotate(
+    try:
+        parsed_date_from = parse_date(date_from) if date_from else None
+    except ValueError:
+        parsed_date_from = None
+    try:
+        parsed_date_to = parse_date(date_to) if date_to else None
+    except ValueError:
+        parsed_date_to = None
+
+    inbound_orders = InboundOrder.objects.filter(warehouse=request.current_warehouse).select_related(
+        "customer", "created_by", "created_by__wms_profile"
+    ).annotate(
         # 好简洁呀，这么简单就加了两个字段，一个是从表的条数，一个是从表某个字段的求和
         item_count=Count("items"),
         total_quantity=Sum("items__quantity"),
@@ -140,6 +154,10 @@ def inbound_list(request):
         inbound_orders = inbound_orders.filter(customer_id=customer_id)
     if status:
         inbound_orders = inbound_orders.filter(status=status)
+    if parsed_date_from:
+        inbound_orders = inbound_orders.filter(created_at__date__gte=parsed_date_from)
+    if parsed_date_to:
+        inbound_orders = inbound_orders.filter(created_at__date__lte=parsed_date_to)
 
     allowed_page_sizes = (20, 50, 100, 200)
     try:
@@ -191,6 +209,8 @@ def inbound_list(request):
             "inbound_number": inbound_number,
             "customer_id": customer_id,
             "status": status,
+            "date_from": date_from if parsed_date_from else "",
+            "date_to": date_to if parsed_date_to else "",
             "customers": Customer.objects.all(),
             "status_choices": InboundStatus.choices,
         },

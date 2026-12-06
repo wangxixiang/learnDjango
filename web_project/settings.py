@@ -48,6 +48,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "hello.middleware.AuditUserContextMiddleware",
     "hello.middleware.LoginRequiredMiddleware",
     "hello.middleware.AccountSecurityMiddleware",
     "hello.middleware.CurrentWarehouseMiddleware",

@@ -111,7 +111,8 @@ class Command(BaseCommand):
             )
 
             state.initialized = True
-            state.save(update_fields=["initialized", "updated_at"])
+            state.updated_by = target
+            state.save(update_fields=["initialized", "updated_at", "updated_by"])
 
         self.stdout.write(
             self.style.SUCCESS(

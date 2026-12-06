@@ -25,6 +25,7 @@ urlpatterns = [
 
     path("warehouses/<int:warehouse_id>/", management_views.warehouse_edit, name="warehouse_edit"),
     path("warehouses/<int:warehouse_id>/toggle/", management_views.warehouse_toggle, name="warehouse_toggle"),
+    path("operation-logs/", management_views.operation_log_list, name="operation_log_list"),
     path("account/pending/", account_views.account_pending, name="account_pending"),
     path("account/password-expired/", account_views.password_expired, name="password_expired"),
     path("hello/<name>", views.hello_there, name="hello_there"),

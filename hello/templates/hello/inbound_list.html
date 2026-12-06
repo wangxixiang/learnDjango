@@ -14,7 +14,7 @@
             <form method="get">
                 {% if request.GET.wms_tab %}<input type="hidden" name="wms_tab" value="1">{% endif %}
                 <div class="row g-3 align-items-end">
-                    <div class="col-12 col-md-6 col-xl-4">
+                    <div class="col-12 col-md-6 col-xl-3">
                         <label class="form-label" for="inbound_number">入库单号</label>
                         <input class="form-control" id="inbound_number" type="text" name="inbound_number" value="{{ inbound_number }}">
                     </div>
@@ -36,7 +36,15 @@
                             {% endfor %}
                         </select>
                     </div>
-                    <div class="col-12 col-md-6 col-xl-1">
+                    <div class="col-12 col-md-6 col-xl-2">
+                        <label class="form-label" for="date_from">创建日期（起）</label>
+                        <input class="form-control" id="date_from" type="date" name="date_from" value="{{ date_from }}">
+                    </div>
+                    <div class="col-12 col-md-6 col-xl-2">
+                        <label class="form-label" for="date_to">创建日期（止）</label>
+                        <input class="form-control" id="date_to" type="date" name="date_to" value="{{ date_to }}">
+                    </div>
+                    <div class="col-12 col-md-6 col-xl-2">
                         <label class="form-label" for="page_size">每页显示</label>
                         <select class="form-select" id="page_size" name="page_size" onchange="this.form.requestSubmit()">
                             {% for size in page_size_choices %}
@@ -44,9 +52,9 @@
                             {% endfor %}
                         </select>
                     </div>
-                    <div class="col-12 col-xl-2 d-flex gap-2">
+                    <div class="col-12 d-flex gap-2">
                         <button class="btn btn-primary" type="submit">查询</button>
-                        <a class="btn btn-outline-secondary" href="{% url 'inbound_list' %}">清空</a>
+                        <a class="btn btn-outline-secondary" href="{% url 'inbound_list' %}{% if request.GET.wms_tab %}?wms_tab=1{% endif %}">清空</a>
                     </div>
                 </div>
             </form>
@@ -67,6 +75,8 @@
                             <th scope="col">状态</th>
                             <th scope="col">Item 条数</th>
                             <th scope="col">产品数</th>
+                            <th scope="col">创建时间</th>
+                            <th scope="col">创建人</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -82,9 +92,11 @@
                             <td>{{ order.item_count }}</td>
                             {% comment %}Default value remains 0, as in the original list.{% endcomment %}
                             <td>{{ order.total_quantity|default:0 }}</td>
+                            <td>{% if order.created_at %}{{ order.created_at|date:"Y-m-d H:i" }}{% else %}—{% endif %}</td>
+                            <td>{% if order.created_by %}{{ order.created_by.wms_profile.full_name|default:order.created_by.username }}{% else %}—{% endif %}</td>
                         </tr>
                         {% empty %}
-                        <tr><td class="text-center text-body-secondary py-4" colspan="5">没有找到符合条件的入库单。</td></tr>
+                        <tr><td class="text-center text-body-secondary py-4" colspan="7">没有找到符合条件的入库单。</td></tr>
                         {% endfor %}
                     </tbody>
                 </table>

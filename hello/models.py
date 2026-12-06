@@ -1,12 +1,127 @@
 from django.db import models
 from django.conf import settings
+from django.utils import timezone
+
+from hello.audit_context import get_current_audit_user
+
+
+class AuditQuerySet(models.QuerySet):
+    """Keep actor and modification time consistent for bulk ORM writes."""
+
+    def update(self, **kwargs):
+        field_names = {field.name for field in self.model._meta.concrete_fields}
+        actor = get_current_audit_user()
+        if "updated_at" in field_names:
+            kwargs.setdefault("updated_at", timezone.now())
+        if actor is not None and "updated_by" in field_names:
+            kwargs.setdefault("updated_by", actor)
+        return super().update(**kwargs)
+
+    def bulk_create(self, objs, *args, **kwargs):
+        objs = list(objs)
+        actor = get_current_audit_user()
+        if actor is not None:
+            field_names = {field.name for field in self.model._meta.concrete_fields}
+            for obj in objs:
+                if "created_by" in field_names and obj.created_by_id is None:
+                    obj.created_by = actor
+                if "updated_by" in field_names and obj.updated_by_id is None:
+                    obj.updated_by = actor
+        return super().bulk_create(objs, *args, **kwargs)
+
+    def bulk_update(self, objs, fields, *args, **kwargs):
+        field_names = {field.name for field in self.model._meta.concrete_fields}
+        actor = get_current_audit_user()
+        fields = list(fields)
+        if "updated_at" in field_names:
+            now = timezone.now()
+            for obj in objs:
+                obj.updated_at = now
+            if "updated_at" not in fields:
+                fields.append("updated_at")
+        if actor is not None and "updated_by" in field_names:
+            for obj in objs:
+                obj.updated_by = actor
+            if "updated_by" not in fields:
+                fields.append("updated_by")
+        return super().bulk_update(objs, fields, *args, **kwargs)
+
+
+class AuditManager(models.Manager.from_queryset(AuditQuerySet)):
+    pass
+
+
+class AuditedModel(models.Model):
+    """Mutable WMS records with standard creator/modifier metadata."""
+
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    created_at = models.DateTimeField(auto_now_add=True, null=True, blank=True)
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    updated_at = models.DateTimeField(auto_now=True, null=True, blank=True)
+
+    objects = AuditManager()
+
+    class Meta:
+        abstract = True
+
+    def save(self, *args, **kwargs):
+        actor = get_current_audit_user()
+        if actor is not None:
+            if self._state.adding and self.created_by_id is None:
+                self.created_by = actor
+            self.updated_by = actor
+        update_fields = kwargs.get("update_fields")
+        if update_fields is not None:
+            update_fields = set(update_fields)
+            update_fields.add("updated_at")
+            if actor is not None:
+                update_fields.add("updated_by")
+            kwargs["update_fields"] = update_fields
+        return super().save(*args, **kwargs)
+
+
+class CreatedAuditedModel(models.Model):
+    """Creation metadata for append-only records such as logs and stock ledger rows."""
+
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    created_at = models.DateTimeField(auto_now_add=True, null=True, blank=True)
+
+    objects = AuditManager()
+
+    class Meta:
+        abstract = True
+
+    def save(self, *args, **kwargs):
+        if self._state.adding and self.created_by_id is None:
+            actor = get_current_audit_user() or getattr(self, "operator", None)
+            if actor is not None and getattr(actor, "is_authenticated", False):
+                self.created_by = actor
+        return super().save(*args, **kwargs)
 
 # =========================
 # 1. Customer 客户
 # =========================
 
 
-class Customer(models.Model):
+class Customer(AuditedModel):
     id = models.BigAutoField(primary_key=True)
     name = models.CharField(max_length=100)
 
@@ -19,7 +134,7 @@ class Customer(models.Model):
 # =========================
 
 
-class Product(models.Model):
+class Product(AuditedModel):
     id = models.BigAutoField(primary_key=True)
     barcode = models.CharField(max_length=50, blank=True)
     name = models.CharField(max_length=200)
@@ -34,7 +149,7 @@ class Product(models.Model):
 # =========================
 
 
-class CustomerProduct(models.Model):
+class CustomerProduct(AuditedModel):
     id = models.BigAutoField(primary_key=True)
 
     customer = models.ForeignKey(
@@ -64,7 +179,7 @@ class CustomerProduct(models.Model):
 # =========================
 
 
-class Warehouse(models.Model):
+class Warehouse(AuditedModel):
     id = models.BigAutoField(primary_key=True)
     name = models.CharField(max_length=100)
     version = models.PositiveIntegerField(default=1)
@@ -79,13 +194,12 @@ class Warehouse(models.Model):
     area = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     notes = models.TextField(blank=True, default="")
     is_active = models.BooleanField(default=True)
-    created_at = models.DateTimeField(null=True, blank=True)
 
     def __str__(self):
         return self.name
 
 
-class UserProfile(models.Model):
+class UserProfile(AuditedModel):
     class UserType(models.TextChoices):
         PENDING = "PENDING", "待确认"
         SUPER_ADMIN = "SUPER_ADMIN", "超级管理员"
@@ -100,7 +214,6 @@ class UserProfile(models.Model):
     )
     full_name = models.CharField(max_length=150, blank=True, null=True)
     phone = models.CharField(max_length=30, blank=True, default="")
-    created_at = models.DateTimeField(auto_now_add=True)
     version = models.PositiveIntegerField(default=1)
     auth_version = models.PositiveIntegerField(default=1)
     failed_login_count = models.PositiveSmallIntegerField(default=0)
@@ -128,7 +241,7 @@ class UserProfile(models.Model):
         return self.full_name or self.user.get_username()
 
 
-class WMSRole(models.Model):
+class WMSRole(AuditedModel):
     class RoleType(models.TextChoices):
         SYSTEM_PRESET = "SYSTEM_PRESET", "系统预置角色"
         ADMINISTRATOR = "ADMINISTRATOR", "管理员角色"
@@ -141,13 +254,12 @@ class WMSRole(models.Model):
     description = models.CharField(max_length=255, blank=True, default="")
     is_active = models.BooleanField(default=True)
     version = models.PositiveIntegerField(default=1)
-    created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):
         return self.group.name
 
 
-class WMSPermissionAnchor(models.Model):
+class WMSPermissionAnchor(AuditedModel):
     """Permission holder for the fixed, reviewable WMS permission catalog."""
 
     class Meta:
@@ -156,6 +268,7 @@ class WMSPermissionAnchor(models.Model):
             ("manage_users", "Can manage WMS users"),
             ("manage_roles", "Can manage WMS roles"),
             ("manage_warehouses", "Can manage WMS warehouses"),
+            ("view_operation_logs", "Can view WMS operation logs"),
             ("view_inbound_orders", "Can view inbound orders"),
             ("create_inbound_orders", "Can create inbound orders"),
             ("edit_inbound_orders", "Can edit inbound orders"),
@@ -175,29 +288,26 @@ class WMSPermissionAnchor(models.Model):
         return "WMS Permission Catalog"
 
 
-class WarehouseCodeReservation(models.Model):
+class WarehouseCodeReservation(AuditedModel):
     warehouse = models.ForeignKey(Warehouse, on_delete=models.PROTECT, related_name="code_reservations")
     code = models.CharField(max_length=30, unique=True)
     is_current = models.BooleanField(default=True)
-    reserved_at = models.DateTimeField(auto_now_add=True)
 
 
-class RoleNameReservation(models.Model):
+class RoleNameReservation(AuditedModel):
     role = models.ForeignKey(
         WMSRole, on_delete=models.PROTECT, related_name="name_reservations"
     )
     name = models.CharField(max_length=150, unique=True)
     is_current = models.BooleanField(default=True)
-    reserved_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):
         return self.name
 
 
-class WMSInstallationState(models.Model):
+class WMSInstallationState(AuditedModel):
     singleton = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
     initialized = models.BooleanField(default=False)
-    updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         constraints = [
@@ -219,7 +329,7 @@ class WMSInstallationState(models.Model):
 # =========================
 
 
-class Location(models.Model):
+class Location(AuditedModel):
     id = models.BigAutoField(primary_key=True)
 
     code = models.CharField(max_length=100)
@@ -263,7 +373,7 @@ class InboundOrderStatus(models.IntegerChoices):
 
 
 # models.Model：定义数据库中的一张表
-class Inventory(models.Model):
+class Inventory(AuditedModel):
     id = models.BigAutoField(primary_key=True)
 
     location = models.ForeignKey(
@@ -317,7 +427,7 @@ class InboundStatus(models.IntegerChoices):
     CANCELLED = 6, "已取消"
 
 
-class InboundOrder(models.Model):
+class InboundOrder(AuditedModel):
     id = models.BigAutoField(primary_key=True)
 
     code = models.CharField(max_length=100)
@@ -343,7 +453,7 @@ class InboundOrder(models.Model):
 # =========================
 
 
-class InboundItem(models.Model):
+class InboundItem(AuditedModel):
     id = models.BigAutoField(primary_key=True)
 
     inbound_order = models.ForeignKey(
@@ -383,7 +493,7 @@ class OutboundStatus(models.IntegerChoices):
     CANCELLED = 7, "已取消"
 
 
-class OutboundOrder(models.Model):
+class OutboundOrder(AuditedModel):
     id = models.BigAutoField(primary_key=True)
 
     code = models.CharField(max_length=100)
@@ -409,7 +519,7 @@ class OutboundOrder(models.Model):
 # =========================
 
 
-class OutboundItem(models.Model):
+class OutboundItem(AuditedModel):
     id = models.BigAutoField(primary_key=True)
 
     outbound_order = models.ForeignKey(
@@ -444,7 +554,7 @@ class InventoryTransactionSource(models.IntegerChoices):
     STOCKTAKE = 3, "盘点"
 
 
-class InventoryTransaction(models.Model):
+class InventoryTransaction(CreatedAuditedModel):
     id = models.BigAutoField(primary_key=True)
 
     customer_product = models.ForeignKey(
@@ -472,7 +582,7 @@ class InventoryTransaction(models.Model):
 # =========================
 
 
-class OperationLog(models.Model):
+class OperationLog(CreatedAuditedModel):
     """记录用户对业务对象执行的操作，便于追踪和审计。"""
 
     id = models.BigAutoField(primary_key=True)
@@ -500,8 +610,18 @@ class OperationLog(models.Model):
     before_state = models.JSONField(default=dict, blank=True)
     after_state = models.JSONField(default=dict, blank=True)
 
-    # 日志创建时间，由数据库模型自动写入。
-    created_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        indexes = [
+            models.Index(fields=["-created_at"], name="oplog_created_desc_idx"),
+            models.Index(
+                fields=["module", "operation_type", "created_at"],
+                name="oplog_module_action_time_idx",
+            ),
+            models.Index(
+                fields=["operator", "created_at"],
+                name="oplog_operator_time_idx",
+            ),
+        ]
 
     def save(self, *args, **kwargs):
         if self.pk and OperationLog.objects.filter(pk=self.pk).exists():

@@ -1,3 +1,5 @@
+import json
+
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, transaction
@@ -6,6 +8,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.contrib import messages
 from django.core.paginator import Paginator
 from django.utils import timezone
+from django.utils.dateparse import parse_date
 from django.contrib.auth import update_session_auth_hash
 from django.contrib.auth.models import Permission
 from django.contrib.contenttypes.models import ContentType
@@ -22,6 +25,34 @@ from hello.services.warehouse_access import accessible_warehouses, assign_user_w
 
 User=get_user_model()
 
+OPERATION_LOG_MODULE_LABELS = {
+    "USER": "用户",
+    "ROLE": "角色",
+    "WAREHOUSE": "仓库",
+    "INBOUND": "入库",
+    "INVENTORY": "库存",
+}
+OPERATION_LOG_TYPE_LABELS = {
+    "USER_CREATE": "创建用户",
+    "USER_UPDATE": "更新用户/资料",
+    "USER_STATUS": "启用/禁用用户",
+    "USER_LOCK": "锁定用户",
+    "USER_UNLOCK": "解锁用户",
+    "USER_PASSWORD_RESET": "重置密码",
+    "USER_ROLES": "修改用户角色",
+    "USER_WAREHOUSES": "修改仓库授权",
+    "ROLE_CREATE": "创建角色",
+    "ROLE_UPDATE": "编辑角色",
+    "ROLE_STATUS": "启用/停用角色",
+    "ROLE_PERMISSIONS": "修改角色权限",
+    "WAREHOUSE_CREATE": "创建仓库",
+    "WAREHOUSE_UPDATE": "编辑仓库",
+    "WAREHOUSE_STATUS": "启用/停用仓库",
+    "WAREHOUSE_CODE": "修改仓库编号",
+    "SUPER_ADMIN_PASSWORD_CHANGE": "修改超级管理员密码",
+    "INBOUND_RECEIVE": "入库收货",
+}
+
 def _gate(request, code):
     require_wms_permission(request.user, code)
     state=WMSInstallationState.objects.filter(pk=1,initialized=True).exists()
@@ -35,6 +66,93 @@ def _page(request, qs, template, context):
     page=Paginator(qs, page_size).get_page(request.GET.get("page"))
     query=request.GET.copy(); query.pop("page",None); query["page_size"]=str(page_size)
     return render(request,template,{**context,"page_obj":page,"page_size":page_size,"filter_query":query.urlencode()})
+
+
+def operation_log_list(request):
+    _gate(request, "view_operation_logs")
+
+    logs = OperationLog.objects.select_related(
+        "operator", "operator__wms_profile", "created_by", "created_by__wms_profile"
+    ).order_by("-created_at", "-pk")
+    date_from = request.GET.get("date_from", "").strip()
+    date_to = request.GET.get("date_to", "").strip()
+    module = request.GET.get("module", "").strip()
+    operation_type = request.GET.get("operation_type", "").strip()
+    operator = request.GET.get("operator", "").strip()
+    q = request.GET.get("q", "").strip()
+
+    try:
+        parsed_date_from = parse_date(date_from) if date_from else None
+    except ValueError:
+        parsed_date_from = None
+    try:
+        parsed_date_to = parse_date(date_to) if date_to else None
+    except ValueError:
+        parsed_date_to = None
+
+    if parsed_date_from:
+        logs = logs.filter(created_at__date__gte=parsed_date_from)
+    if parsed_date_to:
+        logs = logs.filter(created_at__date__lte=parsed_date_to)
+    if module:
+        logs = logs.filter(module=module)
+    if operation_type:
+        logs = logs.filter(operation_type=operation_type)
+    if operator:
+        logs = logs.filter(
+            Q(operator__username__icontains=operator)
+            | Q(operator__wms_profile__full_name__icontains=operator)
+        )
+    if q:
+        logs = logs.filter(
+            Q(object_code__icontains=q)
+            | Q(object_type__icontains=q)
+            | Q(description__icontains=q)
+        )
+
+    page_size = int(request.GET.get("page_size", 20)) if request.GET.get("page_size", "").isdigit() else 20
+    if page_size not in (20, 50, 100):
+        page_size = 20
+    paginator = Paginator(logs, page_size)
+    page_obj = paginator.get_page(request.GET.get("page"))
+    for log in page_obj:
+        log.actor = log.operator or log.created_by
+        log.module_label = OPERATION_LOG_MODULE_LABELS.get(log.module, log.module)
+        log.operation_label = OPERATION_LOG_TYPE_LABELS.get(log.operation_type, log.operation_type)
+        log.details_json = json.dumps(log.details, ensure_ascii=False, indent=2, sort_keys=True)
+        log.before_json = json.dumps(log.before_state, ensure_ascii=False, indent=2, sort_keys=True)
+        log.after_json = json.dumps(log.after_state, ensure_ascii=False, indent=2, sort_keys=True)
+
+    query = request.GET.copy()
+    query.pop("page", None)
+    query["page_size"] = str(page_size)
+    module_values = logs.model.objects.order_by().values_list("module", flat=True).distinct()
+    module_options = [
+        {"value": value, "label": OPERATION_LOG_MODULE_LABELS.get(value, value)}
+        for value in module_values if value
+    ]
+    operation_type_values = OperationLog.objects.order_by().values_list(
+        "operation_type", flat=True
+    ).distinct()
+    type_options = [
+        {"value": value, "label": OPERATION_LOG_TYPE_LABELS.get(value, value)}
+        for value in operation_type_values if value
+    ]
+    return render(request, "hello/operation_log_list.html", {
+        "page_obj": page_obj,
+        "paginator": paginator,
+        "filter_query": query.urlencode(),
+        "page_size": page_size,
+        "page_size_choices": (20, 50, 100),
+        "date_from": date_from if parsed_date_from else "",
+        "date_to": date_to if parsed_date_to else "",
+        "module": module,
+        "operation_type": operation_type,
+        "operator": operator,
+        "q": q,
+        "module_options": module_options,
+        "type_options": type_options,
+    })
 
 def user_list(request):
     _gate(request,"manage_users")
@@ -270,7 +388,7 @@ def warehouse_edit(request,warehouse_id=None):
                 if before["code"]!=d["code"] or current_reservation is None:
                     WarehouseCodeReservation.objects.create(warehouse=warehouse,code=d["code"])
             else:
-                warehouse=Warehouse.objects.create(**{k:d[k] for k in ("code","name","warehouse_type","country","postal_code","city","street_address","contact_name","contact_phone","area","notes")},created_at=timezone.now())
+                warehouse=Warehouse.objects.create(**{k:d[k] for k in ("code","name","warehouse_type","country","postal_code","city","street_address","contact_name","contact_phone","area","notes")})
                 WarehouseCodeReservation.objects.create(warehouse=warehouse,code=d["code"]); before={}
             after={k:getattr(warehouse,k) for k in ("code","name","warehouse_type","country","postal_code","city","street_address","contact_name","contact_phone","area","notes","is_active")}
             create_management_audit(operation_type="WAREHOUSE_CREATE" if not before else ("WAREHOUSE_CODE" if before.get("code")!=d["code"] else "WAREHOUSE_UPDATE"),module="WAREHOUSE",object_type="Warehouse",object_id=warehouse.pk,object_code=warehouse.code,description="创建/编辑仓库",operator=request.user,before=before,after=after)

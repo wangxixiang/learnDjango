@@ -1,0 +1,59 @@
+{% extends "hello/base.html" %}
+{% block title %}操作日志{% endblock %}
+{% block page_title %}操作日志{% endblock %}
+{% block content %}
+<div class="container-fluid">
+    <div class="card">
+        <div class="card-header"><h2 class="h5 card-title mb-0">搜索与筛选</h2></div>
+        <div class="card-body">
+            <form method="get">
+                {% if request.GET.wms_tab %}<input type="hidden" name="wms_tab" value="1">{% endif %}
+                <div class="row g-3 align-items-end">
+                    <div class="col-12 col-md-6 col-xl-2"><label class="form-label" for="log-date-from">开始日期</label><input class="form-control" id="log-date-from" type="date" name="date_from" value="{{ date_from }}"></div>
+                    <div class="col-12 col-md-6 col-xl-2"><label class="form-label" for="log-date-to">结束日期</label><input class="form-control" id="log-date-to" type="date" name="date_to" value="{{ date_to }}"></div>
+                    <div class="col-12 col-md-6 col-xl-2"><label class="form-label" for="log-module">模块</label><select class="form-select" id="log-module" name="module"><option value="">全部模块</option>{% for option in module_options %}<option value="{{ option.value }}" {% if module == option.value %}selected{% endif %}>{{ option.label }}</option>{% endfor %}</select></div>
+                    <div class="col-12 col-md-6 col-xl-2"><label class="form-label" for="log-operation-type">操作类型</label><select class="form-select" id="log-operation-type" name="operation_type"><option value="">全部操作</option>{% for option in type_options %}<option value="{{ option.value }}" {% if operation_type == option.value %}selected{% endif %}>{{ option.label }}</option>{% endfor %}</select></div>
+                    <div class="col-12 col-md-6 col-xl-2"><label class="form-label" for="log-operator">操作人</label><input class="form-control" id="log-operator" name="operator" value="{{ operator }}" placeholder="姓名或账号"></div>
+                    <div class="col-12 col-md-6 col-xl-2"><label class="form-label" for="log-query">对象/摘要</label><input class="form-control" id="log-query" name="q" value="{{ q }}" placeholder="对象编号或摘要"></div>
+                    <div class="col-12 col-md-6 col-xl-2"><label class="form-label" for="log-page-size">每页显示</label><select class="form-select" id="log-page-size" name="page_size" onchange="this.form.requestSubmit()">{% for size in page_size_choices %}<option value="{{ size }}" {% if size == page_size %}selected{% endif %}>{{ size }} 条</option>{% endfor %}</select></div>
+                    <div class="col-12 d-flex gap-2"><button class="btn btn-primary" type="submit">查询</button><a class="btn btn-outline-secondary" href="{% url 'operation_log_list' %}{% if request.GET.wms_tab %}?wms_tab=1{% endif %}">清空</a></div>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header"><h2 class="h5 card-title mb-0">日志记录</h2></div>
+        <div class="card-body p-0"><div class="table-responsive">
+            <table class="table table-striped table-hover align-middle mb-0">
+                <thead><tr><th>操作时间</th><th>操作人</th><th>模块</th><th>操作</th><th>对象</th><th>摘要</th><th>详情</th></tr></thead>
+                <tbody>
+                    {% for log in page_obj %}
+                    <tr>
+                        <td class="text-nowrap">{{ log.created_at|date:"Y-m-d H:i:s" }}</td>
+                        <td>{% if log.actor %}{{ log.actor.wms_profile.full_name|default:log.actor.username }}{% else %}用户已删除{% endif %}</td>
+                        <td>{{ log.module_label }}</td>
+                        <td>{{ log.operation_label }}</td>
+                        <td><span class="text-nowrap">{{ log.object_code }}</span><small class="d-block text-body-secondary">{{ log.object_type }} #{{ log.object_id }}</small></td>
+                        <td>{{ log.description }}</td>
+                        <td><details><summary class="text-primary" role="button">查看</summary><div class="operation-log-detail border rounded p-3 mt-2 bg-body-tertiary" style="min-width: min(38rem, 80vw);">
+                            <p><strong>记录编号：</strong>{{ log.pk }}{% if log.actor %}　<strong>账号：</strong>{{ log.actor.username }}{% endif %}</p>
+                            <h3 class="h6 mt-3">详情</h3><pre class="small mb-3 text-wrap">{{ log.details_json }}</pre>
+                            <div class="row g-3"><div class="col-12 col-xl-6"><h3 class="h6">修改前</h3><pre class="small text-wrap">{{ log.before_json }}</pre></div><div class="col-12 col-xl-6"><h3 class="h6">修改后</h3><pre class="small text-wrap">{{ log.after_json }}</pre></div></div>
+                        </div></details></td>
+                    </tr>
+                    {% empty %}<tr><td class="text-center text-body-secondary py-4" colspan="7">没有找到符合条件的操作日志。</td></tr>{% endfor %}
+                </tbody>
+            </table>
+        </div></div>
+        <div class="card-footer d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3">
+            <span>第 {{ page_obj.number }} 页 / 共 {{ paginator.num_pages }} 页；符合条件的日志：{{ paginator.count }} 条</span>
+            <nav aria-label="操作日志分页"><ul class="pagination pagination-sm mb-0">
+                {% if page_obj.has_previous %}<li class="page-item"><a class="page-link" href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page={{ page_obj.previous_page_number }}">上一页</a></li>{% else %}<li class="page-item disabled"><span class="page-link">上一页</span></li>{% endif %}
+                <li class="page-item active"><span class="page-link">{{ page_obj.number }}</span></li>
+                {% if page_obj.has_next %}<li class="page-item"><a class="page-link" href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page={{ page_obj.next_page_number }}">下一页</a></li>{% else %}<li class="page-item disabled"><span class="page-link">下一页</span></li>{% endif %}
+            </ul></nav>
+        </div>
+    </div>
+</div>
+{% endblock %}
