@@ -225,6 +225,11 @@
     window.addEventListener('message', event => {
         if (event.origin !== location.origin || !event.data) return;
         if (event.data.type === 'wms-open-tab') openTab(event.data.url, event.data.title);
+        if (event.data.type === 'wms-return-to-list') {
+            const listTab = tabs.find(tab => new URL(tab.url, location.href).pathname === '/inbound/');
+            if (listTab) selectTab(listTab.id);
+            else openTab('/inbound/', '入库单');
+        }
         if (event.data.type === 'wms-tab-dirty') {
             const tab = tabs.find(item => item.frame.contentWindow === event.source);
             if (tab) tab.dirty = Boolean(event.data.dirty);
@@ -264,6 +269,11 @@ if (new URLSearchParams(location.search).has('wms_tab')) {
         const link = event.target.closest('a[href]');
         if (!link || link.target === '_blank' || event.ctrlKey || event.metaKey || event.shiftKey || event.button !== 0) return;
         if (link.hasAttribute('download') || link.getAttribute('href').startsWith('#')) return;
+        if (link.hasAttribute('data-wms-return-to-list')) {
+            event.preventDefault();
+            parent.postMessage({type: 'wms-return-to-list'}, location.origin);
+            return;
+        }
         const url = new URL(link.href, location.href);
         if (url.origin !== location.origin) return;
         if (url.pathname === location.pathname && url.search === location.search && url.hash === location.hash) return;

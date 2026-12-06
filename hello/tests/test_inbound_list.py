@@ -50,6 +50,22 @@ class InboundListTest(TestCase):
         self.assertEqual(response.context["paginator"].per_page, 50)
         self.assertEqual(response.context["paginator"].count, 6)
 
+    def test_tab_mode_is_preserved_when_submitting_filters(self):
+        response = self.get_list({"wms_tab": "1"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(
+            response,
+            '<input type="hidden" name="wms_tab" value="1">',
+            html=True,
+        )
+
+    def test_list_hides_redundant_warehouse_and_add_item_controls(self):
+        response = self.get_list()
+        self.assertNotContains(response, '<th scope="col">仓库</th>', html=True)
+        self.assertNotContains(response, "添加明细")
+        self.assertNotContains(response, 'id="warehouse_id"')
+
     def test_second_page_shows_next_distinct_batch(self):
         for index in range(15):
             InboundOrder.objects.create(
@@ -76,11 +92,6 @@ class InboundListTest(TestCase):
         self.assertEqual(response.context["paginator"].count, 6)
         self.assertTrue(all(o.customer_id == self.customer_a.id for o in response.context["inbound_orders"]))
 
-    def test_warehouse_filter(self):
-        response = self.get_list({"warehouse_id": self.warehouse_b.id})
-        self.assertEqual(response.context["paginator"].count, 0)
-        self.assertEqual(len(response.context["inbound_orders"]), 0)
-
     def test_status_filter(self):
         response = self.get_list({"status": InboundStatus.RECEIVED})
         self.assertEqual(response.context["paginator"].count, 0)
@@ -90,7 +101,6 @@ class InboundListTest(TestCase):
         response = self.get_list({
             "inbound_number": "INB-A",
             "customer_id": self.customer_a.id,
-            "warehouse_id": self.warehouse_a.id,
             "status": InboundStatus.DRAFT,
         })
         self.assertEqual(response.context["paginator"].count, 6)
@@ -105,13 +115,12 @@ class InboundListTest(TestCase):
         response = self.get_list({
             "inbound_number": "INB-A",
             "customer_id": self.customer_a.id,
-            "warehouse_id": self.warehouse_a.id,
             "status": InboundStatus.DRAFT,
             "page_size": "20",
         })
         expected = (
             f"?inbound_number=INB-A&amp;customer_id={self.customer_a.id}"
-            f"&amp;warehouse_id={self.warehouse_a.id}&amp;status=1&amp;page_size=20&amp;page=2"
+            f"&amp;status=1&amp;page_size=20&amp;page=2"
         )
         self.assertContains(response, expected)
 
@@ -142,7 +151,6 @@ class InboundListTest(TestCase):
         response = self.get_list({
             "page_size": "20", "inbound_number": "INB-A",
             "customer_id": str(self.customer_a.id),
-            "warehouse_id": str(self.warehouse_a.id),
             "status": str(InboundStatus.DRAFT),
         })
         self.assertEqual(response.context["page_obj"].number, 1)

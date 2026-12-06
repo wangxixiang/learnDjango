@@ -122,6 +122,7 @@ class InboundReceiveTest(TestCase):
         self.assertEqual(detail_response.status_code, 200)
         self.assertContains(detail_response, f"入库单 {self.order.code} 已收货成功！")
         self.assertContains(detail_response, "alert-success")
+        self.assertContains(detail_response, "data-wms-return-to-list")
 
     def test_receive_creates_missing_receiving_location(self):
         self.location.delete()

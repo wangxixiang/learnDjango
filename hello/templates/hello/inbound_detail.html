@@ -43,7 +43,6 @@
     <div class="card">
         <div class="card-header d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-2">
             <h2 class="h5 card-title mb-0">入库明细</h2>
-            <a class="btn btn-outline-primary btn-sm" href="{% url 'inbound_item_create' order.id %}">添加明细</a>
         </div>
         <div class="card-body p-0">
             <div class="table-responsive">
@@ -72,7 +71,7 @@
             </div>
         </div>
         <div class="card-footer">
-            <a href="{% url 'inbound_list' %}">返回入库单列表</a>
+            <a href="{% url 'inbound_list' %}" data-wms-return-to-list>返回入库单列表</a>
         </div>
     </div>
 </div>

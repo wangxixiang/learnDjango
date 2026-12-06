@@ -12,26 +12,18 @@
         </div>
         <div class="card-body">
             <form method="get">
+                {% if request.GET.wms_tab %}<input type="hidden" name="wms_tab" value="1">{% endif %}
                 <div class="row g-3 align-items-end">
-                    <div class="col-12 col-md-6 col-xl-3">
+                    <div class="col-12 col-md-6 col-xl-4">
                         <label class="form-label" for="inbound_number">入库单号</label>
                         <input class="form-control" id="inbound_number" type="text" name="inbound_number" value="{{ inbound_number }}">
                     </div>
-                    <div class="col-12 col-md-6 col-xl-2">
+                    <div class="col-12 col-md-6 col-xl-3">
                         <label class="form-label" for="customer_id">客户</label>
                         <select class="form-select" id="customer_id" name="customer_id">
                             <option value="">全部客户</option>
                             {% for customer in customers %}
                             <option value="{{ customer.id }}" {% if customer.id|stringformat:"s" == customer_id %}selected{% endif %}>{{ customer.name }}</option>
-                            {% endfor %}
-                        </select>
-                    </div>
-                    <div class="col-12 col-md-6 col-xl-2">
-                        <label class="form-label" for="warehouse_id">仓库</label>
-                        <select class="form-select" id="warehouse_id" name="warehouse_id">
-                            <option value="">全部仓库</option>
-                            {% for warehouse in warehouses %}
-                            <option value="{{ warehouse.id }}" {% if warehouse.id|stringformat:"s" == warehouse_id %}selected{% endif %}>{{ warehouse.name }}</option>
                             {% endfor %}
                         </select>
                     </div>
@@ -46,7 +38,7 @@
                     </div>
                     <div class="col-12 col-md-6 col-xl-1">
                         <label class="form-label" for="page_size">每页显示</label>
-                        <select class="form-select" id="page_size" name="page_size" onchange="this.form.submit()">
+                        <select class="form-select" id="page_size" name="page_size" onchange="this.form.requestSubmit()">
                             {% for size in page_size_choices %}
                             <option value="{{ size }}" {% if size == page_size %}selected{% endif %}>{{ size }} 条</option>
                             {% endfor %}
@@ -72,11 +64,9 @@
                         <tr>
                             <th scope="col">入库单号</th>
                             <th scope="col">客户</th>
-                            <th scope="col">仓库</th>
                             <th scope="col">状态</th>
                             <th scope="col">Item 条数</th>
                             <th scope="col">产品数</th>
-                            <th scope="col">操作</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -84,7 +74,6 @@
                         <tr>
                             <td><a href="{% url 'inbound_detail' order.id %}">{{ order.code }}</a></td>
                             <td>{{ order.customer.name }}</td>
-                            <td>{{ order.warehouse.name }}</td>
                             <td>
                                 <span class="badge {% if order.status == 1 %}text-bg-secondary{% elif order.status == 2 %}text-bg-info{% elif order.status == 3 %}text-bg-warning{% elif order.status == 4 %}text-bg-success{% elif order.status == 5 %}text-bg-dark{% elif order.status == 6 %}text-bg-danger{% else %}text-bg-secondary{% endif %}">
                                     {{ order.get_status_display }}
@@ -93,10 +82,9 @@
                             <td>{{ order.item_count }}</td>
                             {% comment %}Default value remains 0, as in the original list.{% endcomment %}
                             <td>{{ order.total_quantity|default:0 }}</td>
-                            <td><a class="btn btn-sm btn-outline-primary" href="{% url 'inbound_item_create' order.id %}">添加明细</a></td>
                         </tr>
                         {% empty %}
-                        <tr><td class="text-center text-body-secondary py-4" colspan="7">没有找到符合条件的入库单。</td></tr>
+                        <tr><td class="text-center text-body-secondary py-4" colspan="5">没有找到符合条件的入库单。</td></tr>
                         {% endfor %}
                     </tbody>
                 </table>

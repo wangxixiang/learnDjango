@@ -126,7 +126,6 @@ def inbound_list(request):
     _authorize_business(request, "view_inbound_orders")
     inbound_number = request.GET.get("inbound_number", "")
     customer_id = request.GET.get("customer_id", "")
-    warehouse_id = request.GET.get("warehouse_id", "")
     status = request.GET.get("status", "")
 
     inbound_orders = InboundOrder.objects.filter(warehouse=request.current_warehouse).annotate(
@@ -138,8 +137,6 @@ def inbound_list(request):
         inbound_orders = inbound_orders.filter(code__icontains=inbound_number)
     if customer_id:
         inbound_orders = inbound_orders.filter(customer_id=customer_id)
-    if warehouse_id:
-        inbound_orders = inbound_orders.filter(warehouse_id=warehouse_id)
     if status:
         inbound_orders = inbound_orders.filter(status=status)
 
@@ -192,10 +189,8 @@ def inbound_list(request):
             "filter_query": query_params.urlencode(),
             "inbound_number": inbound_number,
             "customer_id": customer_id,
-            "warehouse_id": warehouse_id,
             "status": status,
             "customers": Customer.objects.all(),
-            "warehouses": Warehouse.objects.filter(pk=request.current_warehouse.pk),
             "status_choices": InboundStatus.choices,
         },
     )
