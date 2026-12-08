@@ -1,8 +1,9 @@
 from django.db import models
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.utils import timezone
 
-from hello.audit_context import get_current_audit_user
+from hello.audit_context import get_current_audit_user, operation_log_write_allowed
 
 
 class AuditQuerySet(models.QuerySet):
@@ -582,10 +583,84 @@ class InventoryTransaction(CreatedAuditedModel):
 # =========================
 
 
+class OperationLogScope(models.Model):
+    class ScopeType(models.TextChoices):
+        WAREHOUSE = "WAREHOUSE", "仓库范围"
+        SYSTEM = "SYSTEM", "系统范围"
+        UNRESOLVED = "UNRESOLVED", "未确定范围"
+
+    scope_type = models.CharField(max_length=16, choices=ScopeType.choices)
+    sealed = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(scope_type__in=["WAREHOUSE", "SYSTEM", "UNRESOLVED"]),
+                name="valid_operationlog_scope_type",
+            )
+        ]
+
+    def save(self, *args, **kwargs):
+        if self.scope_type not in self.ScopeType.values:
+            raise ValidationError("Unknown operation log scope type")
+        if self.pk:
+            old = type(self).objects.filter(pk=self.pk).first()
+            if old and old.sealed:
+                raise ValueError("Sealed operation log scopes are immutable")
+            if old and not old.sealed and self.sealed:
+                has_warehouses = self.warehouse_links.exists()
+                if self.scope_type == self.ScopeType.WAREHOUSE and not has_warehouses:
+                    raise ValidationError("WAREHOUSE scopes require at least one warehouse")
+                if self.scope_type != self.ScopeType.WAREHOUSE and has_warehouses:
+                    raise ValidationError("Only WAREHOUSE scopes may have warehouse links")
+        elif self.sealed:
+            raise ValidationError("Operation log scopes must be created unsealed")
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        if self.sealed:
+            raise ValueError("Sealed operation log scopes cannot be deleted")
+        return super().delete(*args, **kwargs)
+
+
+class OperationLogWarehouse(models.Model):
+    scope = models.ForeignKey(
+        OperationLogScope, on_delete=models.PROTECT, related_name="warehouse_links"
+    )
+    warehouse = models.ForeignKey(
+        Warehouse, on_delete=models.PROTECT, related_name="operation_log_links"
+    )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["scope", "warehouse"], name="unique_operationlog_scope_warehouse"
+            )
+        ]
+
+    def save(self, *args, **kwargs):
+        scope = OperationLogScope.objects.filter(pk=self.scope_id).first()
+        if scope is None or scope.scope_type != OperationLogScope.ScopeType.WAREHOUSE:
+            raise ValidationError("Warehouse links require a WAREHOUSE scope")
+        if self.scope_id and OperationLogScope.objects.filter(pk=self.scope_id, sealed=True).exists():
+            raise ValueError("Cannot add or change a warehouse on a sealed scope")
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        if self.scope_id and OperationLogScope.objects.filter(pk=self.scope_id, sealed=True).exists():
+            raise ValueError("Cannot remove a warehouse from a sealed scope")
+        return super().delete(*args, **kwargs)
+
+
 class OperationLog(CreatedAuditedModel):
     """记录用户对业务对象执行的操作，便于追踪和审计。"""
 
     id = models.BigAutoField(primary_key=True)
+
+    scope = models.OneToOneField(
+        OperationLogScope, on_delete=models.PROTECT, related_name="operation_log"
+    )
 
     # 执行操作的用户；用户被删除后保留日志记录。
     operator = models.ForeignKey(
@@ -624,8 +699,12 @@ class OperationLog(CreatedAuditedModel):
         ]
 
     def save(self, *args, **kwargs):
+        if not operation_log_write_allowed():
+            raise ValueError("Create operation logs through hello.services.operation_log")
         if self.pk and OperationLog.objects.filter(pk=self.pk).exists():
             raise ValueError("Operation logs are append-only")
+        if not self.scope_id or not OperationLogScope.objects.filter(pk=self.scope_id, sealed=True).exists():
+            raise ValueError("Operation logs require a sealed scope")
         return super().save(*args, **kwargs)
 
     def delete(self, *args, **kwargs):

@@ -112,6 +112,8 @@ def inbound_receive(request, order_id):
             details={"items_count": items_count, "total_quantity": total_quantity},
             before_state=before_state,
             after_state={"status": order.status, "warehouse_id": order.warehouse_id},
+            scope_type="WAREHOUSE",
+            warehouse_ids=[order.warehouse_id],
         )
         messages.success(
             request,

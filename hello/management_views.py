@@ -19,6 +19,7 @@ from hello.models import (UserProfile, WMSRole, RoleNameReservation, Warehouse, 
 from hello.permission_catalog import CATALOG
 from hello.services.account_security import reset_user_password, set_account_active, lock_profile, unlock_profile, AUTH_VERSION_SESSION_KEY
 from hello.services.management_audit import create_management_audit
+from hello.services.operation_log import visible_operation_logs
 from hello.services.optimistic_lock import compare_and_swap
 from hello.services.wms_permissions import require_wms_permission, canonical_super_admin
 from hello.services.warehouse_access import accessible_warehouses, assign_user_warehouses, require_current_warehouse
@@ -35,6 +36,8 @@ OPERATION_LOG_MODULE_LABELS = {
 OPERATION_LOG_TYPE_LABELS = {
     "USER_CREATE": "创建用户",
     "USER_UPDATE": "更新用户/资料",
+    "USER_ACCOUNT_UPDATE": "编辑用户账号",
+    "USER_PROFILE_UPDATE": "更新个人资料",
     "USER_STATUS": "启用/禁用用户",
     "USER_LOCK": "锁定用户",
     "USER_UNLOCK": "解锁用户",
@@ -71,7 +74,8 @@ def _page(request, qs, template, context):
 def operation_log_list(request):
     _gate(request, "view_operation_logs")
 
-    logs = OperationLog.objects.select_related(
+    visible_logs = visible_operation_logs(request.user)
+    logs = visible_logs.select_related(
         "operator", "operator__wms_profile", "created_by", "created_by__wms_profile"
     ).order_by("-created_at", "-pk")
     date_from = request.GET.get("date_from", "").strip()
@@ -126,12 +130,12 @@ def operation_log_list(request):
     query = request.GET.copy()
     query.pop("page", None)
     query["page_size"] = str(page_size)
-    module_values = logs.model.objects.order_by().values_list("module", flat=True).distinct()
+    module_values = visible_logs.order_by().values_list("module", flat=True).distinct()
     module_options = [
         {"value": value, "label": OPERATION_LOG_MODULE_LABELS.get(value, value)}
         for value in module_values if value
     ]
-    operation_type_values = OperationLog.objects.order_by().values_list(
+    operation_type_values = visible_logs.order_by().values_list(
         "operation_type", flat=True
     ).distinct()
     type_options = [
@@ -184,7 +188,10 @@ def user_create(request):
             assign_user_warehouses(request.user,user,d["warehouses"])
             user.groups.add(*[r.group for r in d["roles"]])
             temp=reset_user_password(user)
-            create_management_audit(operation_type="USER_CREATE",module="USER",object_type="User",object_id=user.pk,object_code=user.username,description="创建用户",operator=request.user,after={"username":user.username,"email":user.email,"user_type":profile.user_type,"roles":list(d["roles"].values_list("group__name",flat=True)),"warehouses":list(d["warehouses"].values_list("code",flat=True))})
+            create_management_audit(operation_type="USER_CREATE",module="USER",object_type="User",object_id=user.pk,object_code=user.username,description="创建用户",operator=request.user,after={"username":user.username,"email":user.email,"user_type":profile.user_type,"roles":list(d["roles"].values_list("group__name",flat=True))})
+            created_warehouse_ids = list(d["warehouses"].values_list("pk", flat=True))
+            if created_warehouse_ids:
+                create_management_audit(operation_type="USER_WAREHOUSES",module="USER",object_type="User",object_id=user.pk,object_code=user.username,description="初始仓库授权",operator=request.user,before={"warehouse_ids":[]},after={"warehouse_ids":created_warehouse_ids},warehouse_ids=created_warehouse_ids)
         return render(request,"hello/user_created.html",{"user":user,"temporary_password":temp})
     return render(request,"hello/management_form.html",{"title":"创建用户","form":form})
 
@@ -205,7 +212,8 @@ def user_edit(request, user_id):
         d=form.cleaned_data
         with transaction.atomic():
             require_current_warehouse(request,write=True)
-            before={"email":target.email,"full_name":p.full_name,"phone":p.phone,"user_type":p.user_type,"roles":list(target.groups.values_list("name",flat=True)),"warehouses":list(p.warehouses.values_list("code",flat=True))}
+            before_warehouse_ids = set(p.warehouses.values_list("pk", flat=True))
+            before={"email":target.email,"full_name":p.full_name,"phone":p.phone,"user_type":p.user_type,"roles":list(target.groups.values_list("name",flat=True))}
             try:
                 compare_and_swap(UserProfile,p.pk,d["version"],{"full_name":d["full_name"],"phone":d["phone"],"user_type":d["user_type"]},{"user_type":p.user_type})
             except ValidationError as exc:
@@ -213,12 +221,13 @@ def user_edit(request, user_id):
                 return render(request,"hello/management_form.html",{"title":f"编辑用户：{target.username}","form":form})
             target.email=d["email"]; target.save(update_fields=["email"])
             p.refresh_from_db(); assign_user_warehouses(request.user,target,d["warehouses"]); target.groups.filter(wms_role__isnull=False).exclude(wms_role__in=d["roles"]).delete(); target.groups.add(*[r.group for r in d["roles"]])
-            after={"email":target.email,"full_name":p.full_name,"phone":p.phone,"user_type":p.user_type,"roles":list(target.groups.values_list("name",flat=True)),"warehouses":list(p.warehouses.values_list("code",flat=True))}
-            create_management_audit(operation_type="USER_UPDATE",module="USER",object_type="User",object_id=target.pk,object_code=target.username,description="编辑用户",operator=request.user,before=before,after=after)
+            after={"email":target.email,"full_name":p.full_name,"phone":p.phone,"user_type":p.user_type,"roles":list(target.groups.values_list("name",flat=True))}
+            create_management_audit(operation_type="USER_ACCOUNT_UPDATE",module="USER",object_type="User",object_id=target.pk,object_code=target.username,description="编辑用户",operator=request.user,before=before,after=after)
             if before["roles"] != after["roles"]:
                 create_management_audit(operation_type="USER_ROLES",module="USER",object_type="User",object_id=target.pk,object_code=target.username,description="修改用户角色",operator=request.user,before={"roles":before["roles"]},after={"roles":after["roles"]})
-            if before["warehouses"] != after["warehouses"]:
-                create_management_audit(operation_type="USER_WAREHOUSES",module="USER",object_type="User",object_id=target.pk,object_code=target.username,description="修改用户仓库授权",operator=request.user,before={"warehouses":before["warehouses"]},after={"warehouses":after["warehouses"]})
+            after_warehouse_ids = set(p.warehouses.values_list("pk", flat=True))
+            if before_warehouse_ids != after_warehouse_ids:
+                create_management_audit(operation_type="USER_WAREHOUSES",module="USER",object_type="User",object_id=target.pk,object_code=target.username,description="修改用户仓库授权",operator=request.user,before={"warehouse_ids":sorted(before_warehouse_ids)},after={"warehouse_ids":sorted(after_warehouse_ids)},warehouse_ids=before_warehouse_ids | after_warehouse_ids)
         messages.success(request,"用户已更新。"); return redirect("user_list")
     return render(request,"hello/management_form.html",{"title":f"编辑用户：{target.username}","form":form})
 
@@ -293,7 +302,7 @@ def profile(request):
             except ValidationError as exc:
                 messages.error(request," ".join(exc.messages)); return redirect("profile")
             request.user.email=email; request.user.save(update_fields=["email"]); p.refresh_from_db()
-            create_management_audit(operation_type="USER_UPDATE",module="USER",object_type="User",object_id=request.user.pk,object_code=request.user.username,description="更新个人资料",operator=request.user,before=before,after={"full_name":p.full_name,"phone":p.phone,"email":email})
+            create_management_audit(operation_type="USER_PROFILE_UPDATE",module="USER",object_type="User",object_id=request.user.pk,object_code=request.user.username,description="更新个人资料",operator=request.user,before=before,after={"full_name":p.full_name,"phone":p.phone,"email":email})
         messages.success(request,"个人资料已更新。"); return redirect("profile")
     return render(request,"hello/profile.html",{"profile":p})
 
@@ -334,7 +343,13 @@ def role_edit(request,role_id=None):
             if perms.count()!=len(d["permissions"]): raise ValidationError("权限目录缺少权限记录，请重试权限初始化。")
             role.group.permissions.set(perms)
             after={"name":role.group.name,"description":role.description,"role_type":role.role_type,"permissions":sorted(d["permissions"])}
-            create_management_audit(operation_type="ROLE_CREATE" if not before else "ROLE_PERMISSIONS",module="ROLE",object_type="WMSRole",object_id=role.pk,object_code=role.group.name,description="创建/编辑角色",operator=request.user,before=before,after=after)
+            if not before:
+                create_management_audit(operation_type="ROLE_CREATE",module="ROLE",object_type="WMSRole",object_id=role.pk,object_code=role.group.name,description="创建角色",operator=request.user,after=after)
+            else:
+                if any(before[key] != after[key] for key in ("name", "description", "role_type")):
+                    create_management_audit(operation_type="ROLE_UPDATE",module="ROLE",object_type="WMSRole",object_id=role.pk,object_code=role.group.name,description="编辑角色信息",operator=request.user,before={key:before[key] for key in ("name", "description", "role_type")},after={key:after[key] for key in ("name", "description", "role_type")})
+                if before["permissions"] != after["permissions"]:
+                    create_management_audit(operation_type="ROLE_PERMISSIONS",module="ROLE",object_type="WMSRole",object_id=role.pk,object_code=role.group.name,description="修改角色权限",operator=request.user,before={"permissions":before["permissions"]},after={"permissions":after["permissions"]})
         return redirect("role_list")
     return render(request,"hello/management_form.html",{"title":"编辑角色" if role else "创建角色","form":form,"permission_catalog":CATALOG,"selected_permissions":form["permissions"].value() or []})
 
@@ -397,7 +412,10 @@ def warehouse_edit(request,warehouse_id=None):
 
 def warehouse_toggle(request,warehouse_id):
     if request.method!="POST": raise PermissionDenied
-    _gate(request,"manage_warehouses"); warehouse=get_object_or_404(Warehouse,pk=warehouse_id)
+    _gate(request,"manage_warehouses")
+    warehouse=get_object_or_404(Warehouse,pk=warehouse_id)
+    if not accessible_warehouses(request.user,include_inactive=True).filter(pk=warehouse.pk).exists():
+        raise PermissionDenied
     expected=int(request.POST.get("version",-1)); active=not warehouse.is_active
     with transaction.atomic():
         require_current_warehouse(request,write=True)

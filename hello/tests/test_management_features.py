@@ -2,7 +2,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group, Permission
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db import DatabaseError, transaction
+from django.db import DatabaseError, connection, transaction
 from django.contrib import admin
 from hello.admin import ReadOnlyDiagnosticsAdmin
 from django.test import RequestFactory
@@ -11,6 +11,7 @@ from unittest.mock import patch
 from django.urls import reverse
 from hello.models import (OperationLog, UserProfile, Warehouse, WMSInstallationState, WMSPermissionAnchor, WMSRole)
 from hello.services.optimistic_lock import compare_and_swap
+from hello.services.operation_log import create_operation_log
 from hello.services.wms_permissions import has_wms_permission
 from hello.tests.management_utils import grant_wms_access
 from hello.models import InboundOrder, InboundStatus, Customer
@@ -75,6 +76,22 @@ class ManagementFeaturesTests(TestCase):
         self.assertFalse(user.is_superuser); self.assertFalse(user.is_staff)
         self.assertIn(response.status_code,(200,302))
 
+    def test_user_warehouse_audit_scope_is_before_after_union(self):
+        target=User.objects.create_user(username="warehouse-audit-target",password="ValidPass12345!")
+        target.wms_profile.user_type=UserProfile.UserType.NORMAL_USER
+        target.wms_profile.warehouses.add(self.warehouse)
+        target.wms_profile.save(update_fields=["user_type"])
+        second=Warehouse.objects.create(name="Second",code="SECOND-1",warehouse_type="OWNED",country="DE",postal_code="10115",city="Berlin",street_address="Second 1")
+        response=self.client.post(reverse("user_edit",args=[target.pk]),{
+            "version":target.wms_profile.version,"email":"","full_name":"Target","phone":"",
+            "user_type":"NORMAL_USER","roles":[],"warehouses":[second.pk],
+        })
+        self.assertEqual(response.status_code,302)
+        log=OperationLog.objects.get(operation_type="USER_WAREHOUSES",object_id=target.pk)
+        self.assertEqual(set(log.scope.warehouse_links.values_list("warehouse_id",flat=True)),{self.warehouse.pk,second.pk})
+        self.assertEqual(set(log.before_state["warehouse_ids"]),{self.warehouse.pk})
+        self.assertEqual(set(log.after_state["warehouse_ids"]),{second.pk})
+
     def test_role_creation_enforces_view_dependency_and_preserves_name(self):
         response=self.client.post(reverse("role_create"),{"name":"Operators","description":"ops","role_type":"BUSINESS","permissions":["create_inbound_orders"]})
         self.assertEqual(response.status_code,302)
@@ -101,18 +118,110 @@ class ManagementFeaturesTests(TestCase):
         self.assertEqual(str(new.area),"1.25")
         self.assertTrue(new.code_reservations.filter(code="NEW-1").exists())
 
+    def test_warehouse_toggle_enforces_target_warehouse_authorization(self):
+        other=Warehouse.objects.create(name="Private",code="PRIVATE-TOGGLE",warehouse_type="OWNED",country="DE",postal_code="10115",city="Berlin",street_address="Private 1")
+        worker=User.objects.create_user(username="warehouse-toggle-admin",password="ValidPass12345!")
+        worker.wms_profile.user_type=UserProfile.UserType.SYSTEM_ADMIN
+        worker.wms_profile.last_warehouse=self.warehouse
+        worker.wms_profile.warehouses.add(self.warehouse)
+        worker.wms_profile.save(update_fields=["user_type","last_warehouse"])
+        client=Client(raise_request_exception=False); client.force_login(worker)
+        original=(other.is_active,other.version)
+
+        denied=client.post(reverse("warehouse_toggle",args=[other.pk]),{"version":other.version})
+        self.assertEqual(denied.status_code,403)
+        other.refresh_from_db()
+        self.assertEqual((other.is_active,other.version),original)
+        self.assertFalse(OperationLog.objects.filter(module="WAREHOUSE",object_id=other.pk,operation_type="WAREHOUSE_STATUS").exists())
+
+        allowed=client.post(reverse("warehouse_toggle",args=[self.warehouse.pk]),{"version":self.warehouse.version})
+        self.assertEqual(allowed.status_code,302)
+        self.warehouse.refresh_from_db()
+        self.assertFalse(self.warehouse.is_active)
+        self.assertTrue(OperationLog.objects.filter(module="WAREHOUSE",object_id=self.warehouse.pk,operation_type="WAREHOUSE_STATUS").exists())
+
+    def test_canonical_super_admin_can_toggle_another_warehouse(self):
+        other=Warehouse.objects.create(name="Second",code="SECOND-TOGGLE",warehouse_type="OWNED",country="DE",postal_code="10115",city="Berlin",street_address="Second 1")
+        response=self.client.post(reverse("warehouse_toggle",args=[other.pk]),{"version":other.version})
+        self.assertEqual(response.status_code,302)
+        other.refresh_from_db()
+        self.assertFalse(other.is_active)
+        self.assertTrue(OperationLog.objects.filter(module="WAREHOUSE",object_id=other.pk,operation_type="WAREHOUSE_STATUS").exists())
+
     def test_stale_version_is_rejected_by_shared_compare_and_swap(self):
         with self.assertRaises(ValidationError):
             compare_and_swap(Warehouse,self.warehouse.pk,0,{"name":"stale"})
         self.warehouse.refresh_from_db(); self.assertEqual(self.warehouse.name,"Main")
 
     def test_operation_log_is_immutable_at_model_and_database_layers(self):
-        log=OperationLog.objects.create(operation_type="TEST",module="TEST",object_type="Test",object_id=1,object_code="x",description="test")
-        with self.assertRaises(ValueError): log.delete()
-        with self.assertRaises(DatabaseError):
-            with transaction.atomic():
-                OperationLog.objects.filter(pk=log.pk).update(description="changed")
-        log.refresh_from_db(); self.assertEqual(log.description,"test")
+        log = create_operation_log(
+            operation_type="USER_PROFILE_UPDATE", module="USER", object_type="User", object_id=1,
+            object_code="model-delete", description="original", scope_type="SYSTEM",
+        )
+        with self.assertRaises(ValueError):
+            log.delete()
+        self.assertTrue(OperationLog.objects.filter(pk=log.pk).exists())
+
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT name, tbl_name, sql FROM sqlite_master "
+                "WHERE type = 'trigger' AND name IN (%s, %s) ORDER BY name",
+                ["hello_operationlog_no_delete", "hello_operationlog_no_update"],
+            )
+            trigger_rows = cursor.fetchall()
+
+        triggers = {name: (table_name, sql) for name, table_name, sql in trigger_rows}
+        self.assertEqual(
+            set(triggers),
+            {"hello_operationlog_no_update", "hello_operationlog_no_delete"},
+        )
+        for name, event in (
+            ("hello_operationlog_no_update", "UPDATE"),
+            ("hello_operationlog_no_delete", "DELETE"),
+        ):
+            table_name, sql = triggers[name]
+            self.assertEqual(table_name, "hello_operationlog")
+            normalized_sql = " ".join(sql.lower().replace('"', "").split())
+            self.assertIn(f"before {event.lower()} on hello_operationlog", normalized_sql)
+            self.assertIn("raise(abort, 'operationlog is append-only')", normalized_sql)
+
+        operations = (
+            ("queryset-update", lambda pk: OperationLog.objects.filter(pk=pk).update(description="changed")),
+            ("queryset-delete", lambda pk: OperationLog.objects.filter(pk=pk).delete()),
+            (
+                "raw-update",
+                lambda pk: self._execute_operationlog_sql(
+                    "UPDATE hello_operationlog SET description = %s WHERE id = %s",
+                    ["changed", pk],
+                ),
+            ),
+            (
+                "raw-delete",
+                lambda pk: self._execute_operationlog_sql(
+                    "DELETE FROM hello_operationlog WHERE id = %s", [pk]
+                ),
+            ),
+        )
+        for object_code, operation in operations:
+            with self.subTest(operation=object_code):
+                entry = create_operation_log(
+                    operation_type="USER_PROFILE_UPDATE", module="USER", object_type="User",
+                    object_id=1, object_code=object_code, description="original",
+                    scope_type="SYSTEM",
+                )
+                with self.assertRaises(DatabaseError):
+                    with transaction.atomic():
+                        operation(entry.pk)
+
+                entry.refresh_from_db()
+                self.assertEqual(entry.description, "original")
+                self.assertEqual(entry.object_code, object_code)
+                self.assertTrue(OperationLog.objects.filter(pk=entry.pk).exists())
+
+    @staticmethod
+    def _execute_operationlog_sql(sql, params):
+        with connection.cursor() as cursor:
+            cursor.execute(sql, params)
 
 
     def test_pending_user_gets_no_permission_even_with_legacy_group(self):
@@ -160,7 +269,7 @@ class ManagementFeaturesTests(TestCase):
         self.assertEqual(client.get(reverse("user_list")).status_code,302)
 
     def test_audit_failure_rolls_back_user_creation(self):
-        with patch("hello.services.management_audit.OperationLog.objects.create",side_effect=RuntimeError("audit unavailable")):
+        with patch("hello.services.management_audit.create_operation_log",side_effect=RuntimeError("audit unavailable")):
             with self.assertRaises(RuntimeError):
                 self.client.post(reverse("user_create"),{"username":"rollback-user","email":"","full_name":"Rollback","phone":"","user_type":"NORMAL_USER"})
         self.assertFalse(User.objects.filter(username="rollback-user").exists())
