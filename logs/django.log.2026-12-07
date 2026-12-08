@@ -1,0 +1,130 @@
+2026-12-07 13:28:08,986 ERROR hello.views Error while receiving inbound order 1
+Traceback (most recent call last):
+  File "D:\0Coding\learnDjango\hello\views.py", line 92, in inbound_receive
+    InventoryTransaction.objects.create(
+  File "C:\Users\wangxx4\AppData\Local\Programs\Python\Python312\Lib\unittest\mock.py", line 1139, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\wangxx4\AppData\Local\Programs\Python\Python312\Lib\unittest\mock.py", line 1143, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\wangxx4\AppData\Local\Programs\Python\Python312\Lib\unittest\mock.py", line 1198, in _execute_mock_call
+    raise effect
+RuntimeError: Simulated inventory transaction failure
+2026-12-07 13:28:09,816 ERROR hello.views Error while receiving inbound order 1
+Traceback (most recent call last):
+  File "D:\0Coding\learnDjango\hello\views.py", line 104, in inbound_receive
+    create_operation_log(
+  File "C:\Users\wangxx4\AppData\Local\Programs\Python\Python312\Lib\unittest\mock.py", line 1139, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\wangxx4\AppData\Local\Programs\Python\Python312\Lib\unittest\mock.py", line 1143, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\wangxx4\AppData\Local\Programs\Python\Python312\Lib\unittest\mock.py", line 1198, in _execute_mock_call
+    raise effect
+RuntimeError: Simulated operation log creation failure
+2026-12-07 17:26:20,897 ERROR hello.views Error while receiving inbound order 1
+Traceback (most recent call last):
+  File "D:\0Coding\learnDjango\hello\views.py", line 92, in inbound_receive
+    InventoryTransaction.objects.create(
+  File "C:\Users\wangxx4\AppData\Local\Programs\Python\Python312\Lib\unittest\mock.py", line 1139, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\wangxx4\AppData\Local\Programs\Python\Python312\Lib\unittest\mock.py", line 1143, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\wangxx4\AppData\Local\Programs\Python\Python312\Lib\unittest\mock.py", line 1198, in _execute_mock_call
+    raise effect
+RuntimeError: Simulated inventory transaction failure
+2026-12-07 17:26:21,793 ERROR hello.views Error while receiving inbound order 1
+Traceback (most recent call last):
+  File "D:\0Coding\learnDjango\hello\views.py", line 104, in inbound_receive
+    create_operation_log(
+  File "C:\Users\wangxx4\AppData\Local\Programs\Python\Python312\Lib\unittest\mock.py", line 1139, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\wangxx4\AppData\Local\Programs\Python\Python312\Lib\unittest\mock.py", line 1143, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\wangxx4\AppData\Local\Programs\Python\Python312\Lib\unittest\mock.py", line 1198, in _execute_mock_call
+    raise effect
+RuntimeError: Simulated operation log creation failure
+2026-12-07 21:37:31,585 ERROR hello.views Error while receiving inbound order 1
+Traceback (most recent call last):
+  File "D:\0Coding\learnDjango\hello\views.py", line 92, in inbound_receive
+    InventoryTransaction.objects.create(
+  File "C:\Users\wangxx4\AppData\Local\Programs\Python\Python312\Lib\unittest\mock.py", line 1139, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\wangxx4\AppData\Local\Programs\Python\Python312\Lib\unittest\mock.py", line 1143, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\wangxx4\AppData\Local\Programs\Python\Python312\Lib\unittest\mock.py", line 1198, in _execute_mock_call
+    raise effect
+RuntimeError: Simulated inventory transaction failure
+2026-12-07 21:37:32,521 ERROR hello.views Error while receiving inbound order 1
+Traceback (most recent call last):
+  File "D:\0Coding\learnDjango\hello\views.py", line 104, in inbound_receive
+    create_operation_log(
+  File "C:\Users\wangxx4\AppData\Local\Programs\Python\Python312\Lib\unittest\mock.py", line 1139, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\wangxx4\AppData\Local\Programs\Python\Python312\Lib\unittest\mock.py", line 1143, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\wangxx4\AppData\Local\Programs\Python\Python312\Lib\unittest\mock.py", line 1198, in _execute_mock_call
+    raise effect
+RuntimeError: Simulated operation log creation failure
+2026-12-07 21:47:36,045 ERROR hello.views Error while receiving inbound order 1
+Traceback (most recent call last):
+  File "D:\0Coding\learnDjango\hello\views.py", line 92, in inbound_receive
+    InventoryTransaction.objects.create(
+  File "C:\Users\wangxx4\AppData\Local\Programs\Python\Python312\Lib\unittest\mock.py", line 1139, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\wangxx4\AppData\Local\Programs\Python\Python312\Lib\unittest\mock.py", line 1143, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\wangxx4\AppData\Local\Programs\Python\Python312\Lib\unittest\mock.py", line 1198, in _execute_mock_call
+    raise effect
+RuntimeError: Simulated inventory transaction failure
+2026-12-07 21:47:36,796 ERROR hello.views Error while receiving inbound order 1
+Traceback (most recent call last):
+  File "D:\0Coding\learnDjango\hello\views.py", line 104, in inbound_receive
+    create_operation_log(
+  File "C:\Users\wangxx4\AppData\Local\Programs\Python\Python312\Lib\unittest\mock.py", line 1139, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\wangxx4\AppData\Local\Programs\Python\Python312\Lib\unittest\mock.py", line 1143, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\wangxx4\AppData\Local\Programs\Python\Python312\Lib\unittest\mock.py", line 1198, in _execute_mock_call
+    raise effect
+RuntimeError: Simulated operation log creation failure
+2026-12-07 21:54:29,251 ERROR hello.views Error while receiving inbound order 1
+Traceback (most recent call last):
+  File "D:\0Coding\learnDjango\hello\views.py", line 92, in inbound_receive
+    InventoryTransaction.objects.create(
+  File "C:\Users\wangxx4\AppData\Local\Programs\Python\Python312\Lib\unittest\mock.py", line 1139, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\wangxx4\AppData\Local\Programs\Python\Python312\Lib\unittest\mock.py", line 1143, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\wangxx4\AppData\Local\Programs\Python\Python312\Lib\unittest\mock.py", line 1198, in _execute_mock_call
+    raise effect
+RuntimeError: Simulated inventory transaction failure
+2026-12-07 21:54:30,128 ERROR hello.views Error while receiving inbound order 1
+Traceback (most recent call last):
+  File "D:\0Coding\learnDjango\hello\views.py", line 104, in inbound_receive
+    create_operation_log(
+  File "C:\Users\wangxx4\AppData\Local\Programs\Python\Python312\Lib\unittest\mock.py", line 1139, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\wangxx4\AppData\Local\Programs\Python\Python312\Lib\unittest\mock.py", line 1143, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\wangxx4\AppData\Local\Programs\Python\Python312\Lib\unittest\mock.py", line 1198, in _execute_mock_call
+    raise effect
+RuntimeError: Simulated operation log creation failure

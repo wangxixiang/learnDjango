@@ -1,0 +1,11 @@
+# Runtime dependencies captured from the project's Python 3.12.10 environment.
+# Includes exact transitive versions to make Windows installs reproducible.
+Django==6.1.2
+adminlte-django==0.3.3
+django-components==0.152.1
+djc-core==1.4.0
+django-vite==3.2.0
+asgiref==3.12.1
+sqlparse==0.6.0
+tzdata==2026.5
+typing_extensions==4.16.0
