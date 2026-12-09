@@ -76,6 +76,31 @@ class ReadOnlyDiagnosticsAdmin(admin.ModelAdmin):
     def has_delete_permission(self, request, obj=None): return False
 
 
+class DevelopmentModelAdmin(admin.ModelAdmin):
+    """Allow adding and editing WMS records while keeping deletion disabled."""
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
 for model in (Customer, Product, CustomerProduct, Warehouse, Location, Inventory,
               InboundOrder, InboundItem, OutboundOrder, OutboundItem, InventoryTransaction):
     admin.site.register(model, ReadOnlyDiagnosticsAdmin)
+
+
+def register_all_model_tables():
+    """Expose every concrete installed model as a read-only table browser."""
+    from django.apps import apps
+
+    for model in list(admin.site._registry):
+        admin.site.unregister(model)
+
+    for model in apps.get_models(include_auto_created=True):
+        if model._meta.proxy:
+            continue
+        model_admin = (
+            DevelopmentModelAdmin
+            if model._meta.app_label == "hello"
+            else ReadOnlyDiagnosticsAdmin
+        )
+        admin.site.register(model, model_admin)

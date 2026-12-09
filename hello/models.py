@@ -403,6 +403,78 @@ class Inventory(AuditedModel):
         return f"{self.customer_product.customer_sku} - {self.location.code}"
 
 
+class InventorySnapshot(models.Model):
+    """Immutable imported stock export metadata, separate from live inventory."""
+
+    id = models.BigAutoField(primary_key=True)
+    source_system = models.CharField(max_length=32, default="LINGXING")
+    snapshot_no = models.CharField(max_length=32)
+    snapshot_at = models.DateTimeField(help_text="Export time parsed from the source filename.")
+    imported_at = models.DateTimeField(auto_now_add=True)
+    source_file = models.CharField(max_length=255)
+    source_sha256 = models.CharField(max_length=64, unique=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["source_system", "snapshot_no"],
+                name="unique_inventory_snapshot_source_no",
+            )
+        ]
+        ordering = ["-snapshot_at", "-id"]
+
+    def __str__(self):
+        return f"{self.source_system} {self.snapshot_no}"
+
+
+class InventorySnapshotRow(models.Model):
+    """One flat source workbook row; local links are optional mapping targets."""
+
+    id = models.BigAutoField(primary_key=True)
+    snapshot = models.ForeignKey(
+        InventorySnapshot, on_delete=models.CASCADE, related_name="rows"
+    )
+    warehouse = models.ForeignKey(
+        Warehouse, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="inventory_snapshot_rows",
+    )
+    location = models.ForeignKey(
+        Location, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="inventory_snapshot_rows",
+    )
+    customer = models.ForeignKey(
+        Customer, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="inventory_snapshot_rows",
+    )
+    customer_product = models.ForeignKey(
+        CustomerProduct, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="inventory_snapshot_rows",
+    )
+    product = models.ForeignKey(
+        Product, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="inventory_snapshot_rows",
+    )
+
+    source_fn_sku = models.TextField()
+    source_sku = models.TextField(db_index=True)
+    source_product_name = models.TextField()
+    source_warehouse = models.TextField()
+    source_customer = models.TextField()
+    source_location = models.TextField(db_index=True)
+    source_area = models.TextField()
+    source_stock_property = models.TextField()
+    source_total_stock = models.PositiveBigIntegerField()
+    source_unboxed_inventory = models.PositiveBigIntegerField()
+    source_locked_inventory = models.PositiveBigIntegerField()
+
+    class Meta:
+        indexes = [
+            models.Index(fields=["snapshot", "source_sku"], name="snaprow_snap_sku_idx"),
+            models.Index(fields=["snapshot", "source_location"], name="snaprow_snap_loc_idx"),
+        ]
+        ordering = ["id"]
+
+
 # =========================
 # 7. InboundOrder 入库单
 # =========================

@@ -4,6 +4,7 @@ from django.shortcuts import redirect
 from django.contrib import messages
 from django.urls import Resolver404, resolve, reverse
 from django.utils import timezone
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from hello.audit_context import reset_current_audit_user, set_current_audit_user
 from hello.models import UserProfile
@@ -105,7 +106,7 @@ from hello.services.warehouse_access import accessible_warehouses
 class CurrentWarehouseMiddleware:
     """Resolve the account-level warehouse preference from current DB grants."""
     EXEMPT = {"warehouse_select", "warehouse_bootstrap", "account_pending", "password_expired", "password_change", "password_change_done", "logout"}
-    REQUIRES_CURRENT = {"user_list", "user_create", "user_edit", "user_toggle", "user_reset_password", "user_lock", "user_unlock", "role_list", "role_create", "role_edit", "role_toggle", "warehouse_list", "warehouse_create", "warehouse_edit", "warehouse_toggle", "operation_log_list", "inbound_list", "inbound_create", "inbound_item_create", "inbound_detail", "inbound_receive", "inventory_list"}
+    REQUIRES_CURRENT = {"user_list", "user_create", "user_edit", "user_toggle", "user_reset_password", "user_lock", "user_unlock", "role_list", "role_create", "role_edit", "role_toggle", "warehouse_list", "warehouse_create", "warehouse_edit", "warehouse_toggle", "operation_log_list", "inbound_list", "inbound_create", "inbound_item_create", "inbound_detail", "inbound_receive", "inventory_list", "inventory_snapshot_list", "inventory_snapshot_detail"}
     def __init__(self, get_response): self.get_response=get_response
     def __call__(self, request):
         request.current_warehouse=None
@@ -120,7 +121,17 @@ class CurrentWarehouseMiddleware:
                     profile.save(update_fields=["last_warehouse"])
             except UserProfile.DoesNotExist:
                 pass
-        return self.get_response(request)
+        response=self.get_response(request)
+        if request.GET.get("wms_tab") == "1" and response.status_code in {301, 302, 303, 307, 308}:
+            location=response.get("Location")
+            if location:
+                target=urlsplit(location)
+                if not target.netloc or target.netloc == request.get_host():
+                    query=parse_qsl(target.query,keep_blank_values=True)
+                    if not any(key == "wms_tab" for key, _ in query):
+                        query.append(("wms_tab","1"))
+                        response["Location"]=urlunsplit((target.scheme,target.netloc,target.path,urlencode(query),target.fragment))
+        return response
     def process_view(self, request, view_func, view_args, view_kwargs):
         # Enforce the selected-workspace prerequisite only for scoped pages;
         # object-level permission and warehouse checks remain in each View/Service.

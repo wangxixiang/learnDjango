@@ -49,6 +49,7 @@
                         {% if can_create_inbound %}<li class="nav-item"><a class="nav-link" href="{% url 'inbound_create' %}"><i class="nav-icon bi bi-plus-square"></i><p>新建入库</p></a></li>{% endif %}
                         {% wms_can request.user "view_inventory_wms" as can_inventory %}
                         {% if can_inventory %}<li class="nav-item"><a class="nav-link" href="{% url 'inventory_list' %}"><i class="nav-icon bi bi-boxes"></i><p>库存</p></a></li>{% endif %}
+                        {% if can_inventory %}<li class="nav-item"><a class="nav-link" href="{% url 'inventory_snapshot_list' %}"><i class="nav-icon bi bi-camera"></i><p>库存快照</p></a></li>{% endif %}
                         {% wms_can request.user "manage_users" as can_users %}
                         {% if can_users %}<li class="nav-item"><a class="nav-link" href="{% url 'user_list' %}"><i class="nav-icon bi bi-people"></i><p>用户</p></a></li>{% endif %}
                         {% wms_can request.user "manage_roles" as can_roles %}

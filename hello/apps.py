@@ -24,6 +24,11 @@ class HelloConfig(AppConfig):
             weak=False,
             dispatch_uid="hello.register_operation_log_sqlite_guard",
         )
+        # Run after django.contrib.admin autodiscovery so the final admin registry
+        # includes every concrete model, including models re-registered by auth.admin.
+        from hello.admin import register_all_model_tables
+
+        register_all_model_tables()
 
 
 class WMSAdminConfig(AdminConfig):

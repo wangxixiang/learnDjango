@@ -7,12 +7,18 @@ from django.shortcuts import render, redirect
 from django.utils.timezone import datetime
 from django.http import HttpResponse, request
 from django.db import transaction
-from django.db.models import Count, Sum
+from django.db.models import Count, Sum, OuterRef, Subquery, IntegerField, Q
 from django.core.paginator import Paginator
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
 from django.utils.dateparse import parse_date
+from django.core.exceptions import ValidationError
+from hello.snapshot_import import SnapshotImportError, import_inventory_snapshot
+from hello.snapshot_uploads import (
+    MAX_UPLOAD_BYTES, discard_staged_upload, precheck_snapshot_upload,
+    stage_uploaded_file, staged_upload_path,
+)
 from hello.business_security import _authorize_business
 from hello.services.wms_permissions import has_wms_permission
 
@@ -30,7 +36,10 @@ from hello.models import (
     CustomerProduct,
     InboundItem,
     InventoryTransaction,
+    InventorySnapshot,
+    InventorySnapshotRow,
 )
+from hello.services.warehouse_access import accessible_warehouses
 from hello.services.operation_log import create_operation_log
 
 print("http://127.0.0.1:8000/hello/VSCode")
@@ -447,6 +456,215 @@ def inventory_list(request):
             "total_quantity": total_quantity,
         },
     )
+
+
+def _snapshot_warehouses(request):
+    warehouses = accessible_warehouses(request.user, include_inactive=True)
+    current = getattr(request, "current_warehouse", None)
+    return warehouses.filter(pk=current.pk) if current else warehouses.none()
+
+
+def _snapshot_row_scope(request):
+    warehouses = list(_snapshot_warehouses(request))
+    scope = Q(warehouse_id__in=[warehouse.pk for warehouse in warehouses])
+    for warehouse in warehouses:
+        scope |= Q(source_warehouse__iexact=warehouse.code)
+        scope |= Q(source_warehouse__iexact=warehouse.name)
+        scope |= Q(source_warehouse__iendswith=f"({warehouse.code})")
+    return scope
+
+
+def _visible_snapshots(request):
+    visible_rows = InventorySnapshotRow.objects.filter(_snapshot_row_scope(request))
+    return InventorySnapshot.objects.filter(rows__in=visible_rows).distinct()
+
+
+def inventory_snapshot_list(request):
+    _authorize_business(request, "view_inventory_wms")
+    row_counts = InventorySnapshotRow.objects.filter(snapshot_id=OuterRef("pk")).values("snapshot_id").annotate(total=Count("pk")).values("total")
+    snapshots = _visible_snapshots(request).annotate(
+        row_count=Subquery(row_counts, output_field=IntegerField())
+    ).order_by("-snapshot_at", "-pk")
+    date_from = request.GET.get("date_from", "").strip()
+    date_to = request.GET.get("date_to", "").strip()
+    snapshot_no = request.GET.get("snapshot_no", "").strip()
+    warehouse_id = request.GET.get("warehouse", "").strip()
+    filter_error = ""
+    parsed_from = parse_date(date_from) if date_from else None
+    parsed_to = parse_date(date_to) if date_to else None
+    if date_from and parsed_from is None:
+        filter_error = "开始日期格式无效。"
+    if date_to and parsed_to is None:
+        filter_error = "结束日期格式无效。"
+    if parsed_from and parsed_to and parsed_from > parsed_to:
+        filter_error = "开始日期不能晚于结束日期。"
+        snapshots = snapshots.none()
+    if date_from:
+        if parsed_from:
+            snapshots = snapshots.filter(snapshot_at__date__gte=parsed_from)
+    if date_to:
+        if parsed_to:
+            snapshots = snapshots.filter(snapshot_at__date__lte=parsed_to)
+    if snapshot_no:
+        snapshots = snapshots.filter(snapshot_no__icontains=snapshot_no)
+    if warehouse_id.isdigit():
+        current = getattr(request, "current_warehouse", None)
+        if current is None or int(warehouse_id) != current.pk:
+            snapshots = snapshots.none()
+        else:
+            visible_rows = InventorySnapshotRow.objects.filter(_snapshot_row_scope(request))
+            snapshots = snapshots.filter(rows__in=visible_rows).distinct()
+    warehouses = _snapshot_warehouses(request).order_by("code")
+    paginator = Paginator(snapshots, 20)
+    page_obj = paginator.get_page(request.GET.get("page"))
+    filters = request.GET.copy()
+    filters.pop("page", None)
+    return render(request, "hello/inventory_snapshot_list.html", {
+        "page_obj": page_obj, "paginator": paginator, "filter_query": filters.urlencode(),
+        "date_from": date_from, "date_to": date_to, "snapshot_no": snapshot_no,
+        "warehouse_id": warehouse_id, "warehouses": warehouses, "filter_error": filter_error,
+    })
+
+
+def inventory_snapshot_detail(request, snapshot_id):
+    _authorize_business(request, "view_inventory_wms")
+    snapshot = get_object_or_404(_visible_snapshots(request), pk=snapshot_id)
+    rows = InventorySnapshotRow.objects.filter(
+        snapshot=snapshot
+    ).filter(_snapshot_row_scope(request)).select_related("warehouse", "location", "customer", "customer_product", "product")
+    location = request.GET.get("location", "").strip()
+    sku = request.GET.get("sku", "").strip()
+    fn_sku = request.GET.get("fn_sku", "").strip()
+    stock_property = request.GET.get("stock_property", "").strip()
+    customer_id = request.GET.get("customer", "").strip()
+    customers = InventorySnapshotRow.objects.filter(
+        snapshot=snapshot
+    ).filter(_snapshot_row_scope(request)).exclude(customer_id=None).values(
+        "customer_id", "customer__name"
+    ).distinct().order_by("customer__name")
+    if location:
+        rows = rows.filter(source_location__icontains=location)
+    if sku:
+        rows = rows.filter(source_sku__icontains=sku)
+    if fn_sku:
+        rows = rows.filter(source_fn_sku__icontains=fn_sku)
+    if stock_property:
+        rows = rows.filter(source_stock_property__icontains=stock_property)
+    if customer_id.isdigit():
+        rows = rows.filter(customer_id=customer_id)
+    rows = rows.order_by("source_location", "pk")
+    paginator = Paginator(rows, 50)
+    page_obj = paginator.get_page(request.GET.get("page"))
+    page_range = paginator.get_elided_page_range(page_obj.number, on_each_side=2, on_ends=1)
+    filters = request.GET.copy()
+    filters.pop("page", None)
+    return render(request, "hello/inventory_snapshot_detail.html", {
+        "snapshot": snapshot, "page_obj": page_obj, "paginator": paginator,
+        "filter_query": filters.urlencode(), "location_filter": location, "sku_filter": sku,
+        "fn_sku_filter": fn_sku, "stock_property_filter": stock_property,
+        "customer_filter": customer_id, "customers": customers, "page_range": page_range,
+    })
+
+
+def inventory_snapshot_import(request):
+    _authorize_business(request, "view_inventory_wms")
+    if request.method == "GET":
+        return render(request, "hello/inventory_snapshot_import.html", {"max_upload_bytes": MAX_UPLOAD_BYTES})
+
+    action = request.POST.get("action", "upload")
+    if action == "cancel":
+        discard_staged_upload(request.session.pop("snapshot_upload_token", None))
+        request.session.pop("snapshot_upload_filename", None)
+        return redirect("inventory_snapshot_list")
+
+    if action == "confirm":
+        token = request.POST.get("token", "")
+        if not token or token != request.session.get("snapshot_upload_token"):
+            return render(request, "hello/inventory_snapshot_import.html", {
+                "max_upload_bytes": MAX_UPLOAD_BYTES,
+                "upload_error": "上传预检查已失效，请重新选择文件。",
+            }, status=400)
+        filename = request.session.get("snapshot_upload_filename", "")
+        preview = None
+        try:
+            path = staged_upload_path(token, filename)
+            preview = precheck_snapshot_upload(path, filename)
+            if preview["error_count"]:
+                return render(request, "hello/inventory_snapshot_import.html", {
+                    "preview": preview, "token": token, "max_upload_bytes": MAX_UPLOAD_BYTES,
+                    "upload_error": preview["message"],
+                }, status=400)
+            snapshot, imported_count, already_imported = import_inventory_snapshot(path)
+            successful_rows = snapshot.rows.count() if already_imported else imported_count
+            discard_staged_upload(token)
+            request.session.pop("snapshot_upload_token", None)
+            request.session.pop("snapshot_upload_filename", None)
+            return render(request, "hello/inventory_snapshot_import.html", {
+                "success": True, "snapshot": snapshot, "imported_count": successful_rows,
+                "already_imported": already_imported, "max_upload_bytes": MAX_UPLOAD_BYTES,
+            })
+        except ValidationError as error:
+            return render(request, "hello/inventory_snapshot_import.html", {
+                "max_upload_bytes": MAX_UPLOAD_BYTES, "upload_error": " ".join(error.messages),
+            }, status=400)
+        except SnapshotImportError as error:
+            return render(request, "hello/inventory_snapshot_import.html", {
+                "max_upload_bytes": MAX_UPLOAD_BYTES, "preview": preview,
+                "token": token, "upload_error": str(error),
+            }, status=400)
+        except Exception:
+            discard_staged_upload(token)
+            request.session.pop("snapshot_upload_token", None)
+            request.session.pop("snapshot_upload_filename", None)
+            return render(request, "hello/inventory_snapshot_import.html", {
+                "max_upload_bytes": MAX_UPLOAD_BYTES,
+                "upload_error": "导入失败，未写入本次快照数据。请检查文件后重试。",
+            }, status=400)
+
+    old_token = request.session.pop("snapshot_upload_token", None)
+    discard_staged_upload(old_token)
+    request.session.pop("snapshot_upload_filename", None)
+    upload = request.FILES.get("workbook")
+    if upload is None:
+        return render(request, "hello/inventory_snapshot_import.html", {
+            "max_upload_bytes": MAX_UPLOAD_BYTES, "upload_error": "请选择 .xlsx 文件。",
+        }, status=400)
+    upload_phase = "temporary staging"
+    try:
+        token, filename = stage_uploaded_file(upload)
+        request.session["snapshot_upload_token"] = token
+        request.session["snapshot_upload_filename"] = filename
+        path = staged_upload_path(token, filename)
+        upload_phase = "workbook precheck"
+        preview = precheck_snapshot_upload(path, filename)
+        return render(request, "hello/inventory_snapshot_import.html", {
+            "preview": preview, "token": token, "max_upload_bytes": MAX_UPLOAD_BYTES,
+        })
+    except (ValidationError, SnapshotImportError) as error:
+        if "token" in locals():
+            discard_staged_upload(token)
+            request.session.pop("snapshot_upload_token", None)
+            request.session.pop("snapshot_upload_filename", None)
+        message = " ".join(error.messages) if isinstance(error, ValidationError) else str(error)
+        preview = {"filename": locals().get("filename", ""), "row_count": 0, "error_count": 1,
+                   "duplicate_count": 0, "warehouse_names": [], "message": message}
+        return render(request, "hello/inventory_snapshot_import.html", {
+            "preview": preview, "max_upload_bytes": MAX_UPLOAD_BYTES, "upload_error": message,
+        }, status=400)
+    except Exception as error:
+        logger.error(
+            "Inventory snapshot upload failed during %s (%s)",
+            upload_phase,
+            type(error).__name__,
+        )
+        if "token" in locals():
+            discard_staged_upload(token)
+            request.session.pop("snapshot_upload_token", None)
+            request.session.pop("snapshot_upload_filename", None)
+        return render(request, "hello/inventory_snapshot_import.html", {
+            "max_upload_bytes": MAX_UPLOAD_BYTES,
+            "upload_error": "无法读取该文件，请确认其为有效的领星 .xlsx 工作簿。",
+        }, status=400)
 
 
 def hello_there(request, name):

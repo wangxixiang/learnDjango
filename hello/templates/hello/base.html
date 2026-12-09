@@ -268,6 +268,27 @@
 </script>
 <script>
 if (new URLSearchParams(location.search).has('wms_tab')) {
+    // Keep iframe pages in tab mode across every GET and POST form, including
+    // filters on pages added later that do not know about the tab shell.
+    document.addEventListener('submit', event => {
+        const form = event.target;
+        if (!(form instanceof HTMLFormElement)) return;
+        const action = new URL(form.getAttribute('action') || location.href, location.href);
+        if (action.origin !== location.origin) return;
+        if (form.method.toLowerCase() === 'get') {
+            if (!form.querySelector('input[name="wms_tab"]')) {
+                const flag = document.createElement('input');
+                flag.type = 'hidden';
+                flag.name = 'wms_tab';
+                flag.value = '1';
+                form.append(flag);
+            }
+        } else {
+            action.searchParams.set('wms_tab', '1');
+            form.action = action.href;
+        }
+    }, true);
+
     document.addEventListener('click', event => {
         const link = event.target.closest('a[href]');
         if (!link || link.target === '_blank' || event.ctrlKey || event.metaKey || event.shiftKey || event.button !== 0) return;

@@ -1,0 +1,25 @@
+{% extends "hello/base.html" %}
+{% block title %}库存快照 {{ snapshot.snapshot_no }}{% endblock %}
+{% block page_title %}库存快照详情{% endblock %}
+{% block content %}
+<div class="container-fluid">
+  <div class="card"><div class="card-body"><a class="btn btn-outline-secondary btn-sm mb-3" href="{% url 'inventory_snapshot_list' %}">返回快照列表</a><h2 class="h5">快照号：{{ snapshot.snapshot_no }}</h2><p class="mb-1">快照生成时间：{{ snapshot.snapshot_at|date:"Y-m-d H:i:s" }}</p><p class="mb-0">导入时间：{{ snapshot.imported_at|date:"Y-m-d H:i:s" }}</p></div></div>
+  <div class="card"><div class="card-body"><form method="get" class="row g-3 align-items-end">
+    {% if request.GET.wms_tab %}<input type="hidden" name="wms_tab" value="1">{% endif %}
+    <div class="col-md-3"><label class="form-label" for="snapshot-location">库位号</label><input class="form-control" id="snapshot-location" name="location" value="{{ location_filter }}"></div>
+    <div class="col-md-3"><label class="form-label" for="snapshot-sku">SKU</label><input class="form-control" id="snapshot-sku" name="sku" value="{{ sku_filter }}"></div>
+    <div class="col-md-3"><label class="form-label" for="snapshot-fn-sku">fnSku</label><input class="form-control" id="snapshot-fn-sku" name="fn_sku" value="{{ fn_sku_filter }}"></div>
+    <div class="col-md-3"><label class="form-label" for="snapshot-stock-property">库存属性</label><input class="form-control" id="snapshot-stock-property" name="stock_property" value="{{ stock_property_filter }}"></div>
+    <div class="col-md-4"><label class="form-label" for="snapshot-customer">客户</label><select class="form-select" id="snapshot-customer" name="customer"><option value="">全部客户</option>{% for customer in customers %}<option value="{{ customer.customer_id }}" {% if customer.customer_id|stringformat:"s" == customer_filter %}selected{% endif %}>{{ customer.customer__name }}</option>{% endfor %}</select></div>
+    <div class="col-12"><button class="btn btn-primary" type="submit">查询</button> <a class="btn btn-outline-secondary" href="{% url 'inventory_snapshot_detail' snapshot.pk %}{% if request.GET.wms_tab %}?wms_tab=1{% endif %}">重置</a></div>
+  </form></div></div>
+  <div class="card"><div class="table-responsive"><table class="table table-striped table-hover align-middle mb-0"><thead><tr><th>fnSku</th><th>sku</th><th>productName</th><th>Customer/客户</th><th>Location/库位</th><th>Area/库区</th><th>Stock Property/库存属性</th><th>Total Stock/总库存</th><th>Unboxed Inventory/未装箱库存</th><th>Locked Inventory/锁定库存</th><th>其他原始字段</th></tr></thead><tbody>{% for row in page_obj %}<tr><td>{{ row.source_fn_sku }}</td><td>{{ row.source_sku }}</td><td>{{ row.source_product_name }}</td><td>{{ row.source_customer }}</td><td>{{ row.source_location }}</td><td>{{ row.source_area }}</td><td>{{ row.source_stock_property }}</td><td>{{ row.source_total_stock|floatformat:"0" }}</td><td>{{ row.source_unboxed_inventory|floatformat:"0" }}</td><td>{{ row.source_locked_inventory|floatformat:"0" }}</td><td>仓库：{{ row.source_warehouse }}<br>本地客户：{{ row.customer|default:"未匹配" }}<br>本地 SKU：{{ row.customer_product|default:"未匹配" }}</td></tr>{% empty %}<tr><td colspan="11" class="text-center text-body-secondary py-4">没有符合条件的快照明细。</td></tr>{% endfor %}</tbody></table></div><div class="card-footer d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2">
+    <span>共 {{ paginator.count }} 条，第 {{ page_obj.number }} / {{ paginator.num_pages }} 页</span>
+    {% if paginator.num_pages > 1 %}<nav aria-label="快照明细分页"><ul class="pagination pagination-sm flex-wrap mb-0">
+      {% if page_obj.has_previous %}<li class="page-item"><a class="page-link" href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page=1">首页</a></li><li class="page-item"><a class="page-link" href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page={{ page_obj.previous_page_number }}">上一页</a></li>{% endif %}
+      {% for page_number in page_range %}{% if page_number == '…' %}<li class="page-item disabled"><span class="page-link">{{ page_number }}</span></li>{% elif page_number == page_obj.number %}<li class="page-item active"><span class="page-link" aria-current="page">{{ page_number }}</span></li>{% else %}<li class="page-item"><a class="page-link" href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page={{ page_number }}">{{ page_number }}</a></li>{% endif %}{% endfor %}
+      {% if page_obj.has_next %}<li class="page-item"><a class="page-link" href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page={{ page_obj.next_page_number }}">下一页</a></li><li class="page-item"><a class="page-link" href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page={{ paginator.num_pages }}">末页</a></li>{% endif %}
+    </ul></nav>{% endif %}
+  </div></div>
+</div>
+{% endblock %}

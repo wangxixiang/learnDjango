@@ -1,0 +1,19 @@
+{% extends "hello/base.html" %}
+{% block title %}库存快照{% endblock %}
+{% block page_title %}库存快照{% endblock %}
+{% block content %}
+<div class="container-fluid">
+  <div class="d-flex justify-content-end mb-3"><a class="btn btn-primary" href="{% url 'inventory_snapshot_import' %}"><i class="bi bi-upload me-1"></i>导入 Excel</a></div>
+  {% if filter_error %}<div class="alert alert-warning" role="alert">{{ filter_error }}</div>{% endif %}
+  <div class="card"><div class="card-body"><form method="get" class="row g-3 align-items-end">
+    <div class="col-md-3"><label class="form-label">开始日期</label><input class="form-control" type="date" name="date_from" value="{{ date_from }}"></div>
+    <div class="col-md-3"><label class="form-label">结束日期</label><input class="form-control" type="date" name="date_to" value="{{ date_to }}"></div>
+    <div class="col-md-3"><label class="form-label">快照号</label><input class="form-control" name="snapshot_no" value="{{ snapshot_no }}"></div>
+    <div class="col-md-3"><label class="form-label">仓库</label><select class="form-select" name="warehouse"><option value="">全部授权仓库</option>{% for warehouse in warehouses %}<option value="{{ warehouse.pk }}" {% if warehouse.pk|stringformat:"s" == warehouse_id %}selected{% endif %}>{{ warehouse.code }} · {{ warehouse.name }}</option>{% endfor %}</select></div>
+    <div class="col-12"><button class="btn btn-primary">查询</button> <a class="btn btn-outline-secondary" href="{% url 'inventory_snapshot_list' %}">重置</a></div>
+  </form></div></div>
+  <div class="card"><div class="table-responsive"><table class="table table-striped table-hover mb-0"><thead><tr><th>快照号</th><th>快照生成时间</th><th>导入时间</th><th>明细数量</th></tr></thead><tbody>
+  {% for snapshot in page_obj %}<tr><td><a href="{% url 'inventory_snapshot_detail' snapshot.pk %}">{{ snapshot.snapshot_no }}</a></td><td>{{ snapshot.snapshot_at|date:"Y-m-d H:i:s" }}</td><td>{{ snapshot.imported_at|date:"Y-m-d H:i:s" }}</td><td>{{ snapshot.row_count }}</td></tr>{% empty %}<tr><td colspan="4" class="text-center text-body-secondary py-4">没有符合条件的库存快照。</td></tr>{% endfor %}
+  </tbody></table></div><div class="card-footer d-flex justify-content-between"><span>共 {{ paginator.count }} 条，第 {{ page_obj.number }} / {{ paginator.num_pages }} 页</span><nav><ul class="pagination pagination-sm mb-0">{% if page_obj.has_previous %}<li class="page-item"><a class="page-link" href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page={{ page_obj.previous_page_number }}">上一页</a></li>{% endif %}{% if page_obj.has_next %}<li class="page-item"><a class="page-link" href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page={{ page_obj.next_page_number }}">下一页</a></li>{% endif %}</ul></nav></div></div>
+</div>
+{% endblock %}
