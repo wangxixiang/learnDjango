@@ -326,19 +326,64 @@ class WMSInstallationState(AuditedModel):
 
 
 # =========================
-# 5. Location 库位
+# 5. WarehouseZone 库区
+# =========================
+
+
+class WarehouseZone(AuditedModel):
+    class ZoneType(models.TextChoices):
+        PICKING = "PICKING", "拣选区"
+        STORAGE = "STORAGE", "存储区"
+        STAGING = "STAGING", "暂存区"
+        OTHER = "OTHER", "其他区"
+        DEFECTIVE = "DEFECTIVE", "残次品区"
+
+    warehouse = models.ForeignKey(
+        Warehouse, on_delete=models.PROTECT, related_name="zones", verbose_name="仓库"
+    )
+    code = models.CharField(max_length=50, verbose_name="库区编码")
+    name = models.CharField(max_length=100, verbose_name="库区名称")
+    zone_type = models.CharField(
+        max_length=20, choices=ZoneType.choices, verbose_name="库区类型"
+    )
+    notes = models.TextField(blank=True, default="", verbose_name="备注")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["warehouse", "code"], name="unique_warehouse_zone_code"
+            )
+        ]
+        verbose_name = "库区"
+        verbose_name_plural = "库区"
+
+    def __str__(self):
+        return f"{self.warehouse.code} - {self.code} {self.name}"
+
+
+# =========================
+# 6. Location 库位
 # =========================
 
 
 class Location(AuditedModel):
+    class LocationType(models.TextChoices):
+        FLOOR = "FLOOR", "地堆"
+        RACK = "RACK", "货架"
+
     id = models.BigAutoField(primary_key=True)
-
-    code = models.CharField(max_length=100)
-
+    code = models.CharField(max_length=100, verbose_name="库位编码")
     warehouse = models.ForeignKey(
-        Warehouse, on_delete=models.PROTECT, related_name="locations"
+        Warehouse, on_delete=models.PROTECT, related_name="locations", verbose_name="仓库"
     )
-
+    warehouse_zone = models.ForeignKey(
+        WarehouseZone, null=True, blank=True, on_delete=models.PROTECT,
+        related_name="locations", verbose_name="库区",
+    )
+    location_type = models.CharField(
+        max_length=10, choices=LocationType.choices, default=LocationType.FLOOR,
+        verbose_name="库位类型",
+    )
     priority = models.IntegerField(default=0)
 
     class Meta:
@@ -347,6 +392,17 @@ class Location(AuditedModel):
                 fields=["warehouse", "code"], name="unique_warehouse_location"
             )
         ]
+        verbose_name = "库位"
+        verbose_name_plural = "库位"
+
+    def clean(self):
+        super().clean()
+        if (
+            self.warehouse_zone_id
+            and self.warehouse_id
+            and self.warehouse_zone.warehouse_id != self.warehouse_id
+        ):
+            raise ValidationError({"warehouse_zone": "所选库区必须属于同一仓库。"})
 
     def __str__(self):
         return f"{self.warehouse.name} - {self.code}"
