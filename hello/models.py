@@ -124,10 +124,11 @@ class CreatedAuditedModel(models.Model):
 
 class Customer(AuditedModel):
     id = models.BigAutoField(primary_key=True)
+    code = models.CharField(max_length=50, unique=True, null=True, blank=True, verbose_name="客户编码")
     name = models.CharField(max_length=100)
 
     def __str__(self):
-        return self.name
+        return f"{self.code} - {self.name}" if self.code else self.name
 
 
 # =========================
@@ -151,6 +152,16 @@ class Product(AuditedModel):
 
 
 class CustomerProduct(AuditedModel):
+    class DangerousGoodsType(models.TextChoices):
+        GENERAL = "GENERAL", "普货(非危险品)"
+        BUILT_IN_BATTERY = "BUILT_IN_BATTERY", "内置电池(电池不可拆)"
+        ACCOMPANYING_BATTERY = "ACCOMPANYING_BATTERY", "配套电池(电池可拆卸)"
+        BATTERY_ONLY = "BATTERY_ONLY", "纯电池"
+        LIQUID = "LIQUID", "液体"
+        PASTE = "PASTE", "膏体"
+        POWDER = "POWDER", "粉末"
+        MAGNETIC = "MAGNETIC", "带磁"
+
     id = models.BigAutoField(primary_key=True)
 
     customer = models.ForeignKey(
@@ -163,6 +174,24 @@ class CustomerProduct(AuditedModel):
 
     customer_sku = models.CharField(max_length=100)
     name = models.CharField(max_length=200)
+    product_barcode = models.CharField(max_length=100, blank=True, default="")
+    oms_length = models.DecimalField(max_digits=12, decimal_places=3, null=True, blank=True)
+    oms_width = models.DecimalField(max_digits=12, decimal_places=3, null=True, blank=True)
+    oms_height = models.DecimalField(max_digits=12, decimal_places=3, null=True, blank=True)
+    oms_weight = models.DecimalField(max_digits=12, decimal_places=3, null=True, blank=True)
+    wms_length = models.DecimalField(max_digits=12, decimal_places=3, null=True, blank=True)
+    wms_width = models.DecimalField(max_digits=12, decimal_places=3, null=True, blank=True)
+    wms_height = models.DecimalField(max_digits=12, decimal_places=3, null=True, blank=True)
+    wms_weight = models.DecimalField(max_digits=12, decimal_places=3, null=True, blank=True)
+    declared_name_zh = models.CharField(max_length=255, blank=True, default="")
+    declared_name_en = models.CharField(max_length=255, blank=True, default="")
+    hscode = models.CharField(max_length=32, blank=True, default="")
+    declared_price = models.DecimalField(max_digits=14, decimal_places=4, null=True, blank=True)
+    currency = models.CharField(max_length=3, blank=True, default="")
+    country_code_of_origin = models.CharField(max_length=3, blank=True, default="")
+    dangerous_goods_type = models.CharField(
+        max_length=32, choices=DangerousGoodsType.choices, blank=True, default=""
+    )
 
     class Meta:
         constraints = [
@@ -173,6 +202,25 @@ class CustomerProduct(AuditedModel):
 
     def __str__(self):
         return f"{self.customer.name} - {self.customer_sku}"
+
+
+class CustomerProductFNSKU(AuditedModel):
+    customer_product = models.ForeignKey(
+        CustomerProduct, on_delete=models.CASCADE, related_name="fnskus"
+    )
+    fnsku = models.CharField(max_length=100)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["customer_product", "fnsku"], name="unique_customer_product_fnsku"
+            )
+        ]
+        verbose_name = "FNSKU"
+        verbose_name_plural = "FNSKU"
+
+    def __str__(self):
+        return self.fnsku
 
 
 # =========================

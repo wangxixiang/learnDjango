@@ -16,6 +16,21 @@ python manage.py makemigrations
 # 执行迁移文件，真正调整数据库结构
 python manage.py migrate
 
+# 查看 hello 应用的迁移状态
+.\.venv\Scripts\python.exe manage.py showmigrations hello
+
+# 查看将要执行的迁移计划
+.\.venv\Scripts\python.exe manage.py migrate --plan
+
+# 应用 hello 的最新迁移（包括刚生成的 0016）
+.\.venv\Scripts\python.exe manage.py migrate hello
+
+# 应用所有应用的迁移
+.\.venv\Scripts\python.exe manage.py migrate
+
+# 查看某个迁移会执行的 SQL，不会执行迁移
+.\.venv\Scripts\python.exe manage.py sqlmigrate hello 0016
+
 # 运行测试用例
 python manage.py test hello
 python manage.py test hello.tests.test_inbound_receive
