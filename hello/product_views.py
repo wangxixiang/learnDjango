@@ -1,0 +1,81 @@
+from django.contrib import messages
+from django.core.exceptions import ValidationError
+from django.core.paginator import Paginator
+from django.db.models import Q
+from django.shortcuts import redirect, render
+from hello.models import Customer, CustomerProduct
+from hello.product_import import ProductImportError, confirm_product_import, precheck_product_file
+from hello.services.wms_permissions import require_wms_permission
+from hello.snapshot_uploads import discard_staged_upload, stage_uploaded_file, staged_upload_path
+
+SESSION_KEY = "customer_product_import"
+
+def product_list(request):
+    require_wms_permission(request.user, "view_customer_products")
+    sku = request.GET.get("sku", "").strip()
+    fnsku = request.GET.get("fnsku", "").strip()
+    customer_id = request.GET.get("customer", "").strip()
+    products = CustomerProduct.objects.select_related("customer").prefetch_related("fnskus").order_by("customer__name", "customer_sku", "pk")
+    if sku: products = products.filter(customer_sku__icontains=sku)
+    if fnsku: products = products.filter(fnskus__fnsku__icontains=fnsku).distinct()
+    if customer_id.isdecimal(): products = products.filter(customer_id=int(customer_id))
+    page_obj = Paginator(products, 20).get_page(request.GET.get("page"))
+    query = request.GET.copy(); query.pop("page", None)
+    return render(request, "hello/customer_product_list.html", {
+        "page_obj": page_obj, "customers": Customer.objects.order_by("name"), "sku": sku,
+        "fnsku": fnsku, "customer_id": customer_id, "filter_query": query.urlencode(),
+        "can_manage": _has_manage_permission(request.user),
+    })
+
+def _has_manage_permission(user):
+    from hello.services.wms_permissions import has_wms_permission
+    return has_wms_permission(user, "manage_customer_products")
+
+def product_import(request):
+    require_wms_permission(request.user, "manage_customer_products")
+    preview = None
+    upload_name = ""
+    if request.method == "POST" and request.POST.get("action") == "confirm":
+        staged = request.session.get(SESSION_KEY) or {}
+        token, upload_name = staged.get("token"), staged.get("filename", "")
+        if not token:
+            messages.error(request, "预检查已失效，请重新上传文件。")
+            return redirect("customer_product_import")
+        try:
+            path = staged_upload_path(token, upload_name)
+            preview = precheck_product_file(path)
+            if preview["errors"]:
+                messages.error(request, "文件存在错误，不能确认导入。")
+            else:
+                result = confirm_product_import(preview)
+                discard_staged_upload(token)
+                request.session.pop(SESSION_KEY, None)
+                messages.success(request, f"导入完成：新增 {result['create_count']}，更新 {result['update_count']}，未变化 {result['unchanged_count']}。")
+                return redirect("customer_product_list")
+        except (ValidationError, ProductImportError) as error:
+            preview = None
+            messages.error(request, str(error))
+            discard_staged_upload(token)
+            request.session.pop(SESSION_KEY, None)
+    elif request.method == "POST" and request.FILES.get("file"):
+        old = request.session.get(SESSION_KEY) or {}
+        discard_staged_upload(old.get("token"))
+        try:
+            token, upload_name = stage_uploaded_file(request.FILES["file"])
+            request.session[SESSION_KEY] = {"token": token, "filename": upload_name}
+            preview = precheck_product_file(staged_upload_path(token, upload_name))
+        except (ValidationError, ProductImportError) as error:
+            messages.error(request, str(error))
+            if 'token' in locals(): discard_staged_upload(token)
+    elif request.method == "POST":
+        messages.error(request, "请选择一个 .xlsx 文件。")
+    elif request.session.get(SESSION_KEY):
+        staged = request.session[SESSION_KEY]
+        upload_name = staged.get("filename", "")
+        try: preview = precheck_product_file(staged_upload_path(staged["token"], upload_name))
+        except (ValidationError, ProductImportError) as error:
+            messages.error(request, str(error)); request.session.pop(SESSION_KEY, None)
+    return render(request, "hello/customer_product_import.html", {
+        "preview": preview, "filename": upload_name,
+        "can_confirm": bool(preview and not preview["errors"]),
+    })

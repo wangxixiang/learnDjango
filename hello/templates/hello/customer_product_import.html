@@ -1,0 +1,14 @@
+{% extends "hello/base.html" %}
+{% block title %}导入产品{% endblock %}
+{% block content %}
+<div class="container-fluid py-3"><h1 class="h3 mb-3">导入产品</h1>
+  <div class="card mb-3"><div class="card-body"><p>上传 OMS 产品导出文件（.xlsx）。系统会先检查客户、SKU、数字和危险品类型；确认前不会修改商品数据。</p><form method="post" enctype="multipart/form-data" class="d-flex gap-2 align-items-center">{% csrf_token %}<input class="form-control" type="file" name="file" accept=".xlsx" required><button class="btn btn-primary" type="submit">上传并预检查</button><a class="btn btn-outline-secondary" href="{% url 'customer_product_list' %}">返回</a></form></div></div>
+  {% if preview %}<div class="card"><div class="card-header"><h2 class="h5 mb-0">预检查结果</h2></div><div class="card-body">
+    <dl class="row mb-3"><dt class="col-sm-3">文件名</dt><dd class="col-sm-9">{{ filename }}</dd><dt class="col-sm-3">数据行数</dt><dd class="col-sm-9">{{ preview.row_count }}</dd><dt class="col-sm-3">新增</dt><dd class="col-sm-9">{{ preview.create_count }}</dd><dt class="col-sm-3">更新</dt><dd class="col-sm-9">{{ preview.update_count }}</dd><dt class="col-sm-3">未变化</dt><dd class="col-sm-9">{{ preview.unchanged_count }}</dd><dt class="col-sm-3">错误数量</dt><dd class="col-sm-9">{{ preview.error_count }}</dd></dl>
+    {% if preview.unmatched_customers %}<div class="alert alert-warning"><strong>未匹配客户：</strong>{{ preview.unmatched_customers|join:"、" }}</div>{% endif %}
+    {% if preview.warnings %}<div class="alert alert-warning"><strong>尺寸缺失提醒</strong><ul class="mb-0">{% for warning in preview.warnings %}<li>{{ warning.reason }}</li>{% endfor %}</ul></div>{% endif %}
+    {% if preview.errors %}<div class="alert alert-danger"><strong>存在错误，不能确认导入</strong><ul class="mb-0">{% for error in preview.errors %}<li>第 {{ error.row }} 行：{{ error.reason }}</li>{% endfor %}</ul></div>{% else %}<div class="alert alert-success">预检查通过，可以确认导入。</div>{% endif %}
+    {% if can_confirm %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="confirm"><button class="btn btn-success" type="submit">确认导入</button></form>{% endif %}
+  </div></div>{% endif %}
+</div>
+{% endblock %}

@@ -197,6 +197,26 @@
                     const previousPath = new URL(tab.url, location.href).pathname;
                     const cameFromInboundEditor = previousPath === '/inbound/create/'
                         || /^\/inbound\/\d+\/items\/create\/$/.test(previousPath);
+                    const cameFromProductImport = previousPath === '/products/import/'
+                        && current.pathname === '/products/';
+                    if (cameFromProductImport) {
+                        const productListTab = tabs.find(item => item.id !== tab.id
+                            && new URL(item.url, location.href).pathname === '/products/');
+                        if (productListTab) {
+                            productListTab.frame.contentWindow.location.reload();
+                            closeTab(tab.id);
+                            selectTab(productListTab.id);
+                        } else {
+                            tab.url = currentUrl;
+                            tab.title = '商品管理';
+                            tab.frame.title = tab.title;
+                            const label = tab.button.querySelector('.wms-tab-label');
+                            if (label) label.textContent = tab.title;
+                            selectTab(tab.id);
+                            save();
+                        }
+                        return;
+                    }
                     if (cameFromInboundEditor && current.pathname === '/inbound/') {
                         tab.dirty = false;
                         const listTab = tabs.find(item => item.id !== tab.id
@@ -232,6 +252,24 @@
             const listTab = tabs.find(tab => new URL(tab.url, location.href).pathname === '/inbound/');
             if (listTab) selectTab(listTab.id);
             else openTab('/inbound/', '入库单');
+        }
+        if (event.data.type === 'wms-navigate-product-list') {
+            const target = new URL(event.data.url, location.href);
+            if (target.origin !== location.origin || target.pathname !== '/products/') return;
+            const listTab = tabs.find(tab => new URL(tab.url, location.href).pathname === '/products/');
+            if (!listTab) {
+                openTab(target.href, '商品管理');
+                return;
+            }
+            target.searchParams.delete('wms_tab');
+            listTab.url = target.pathname + target.search + target.hash;
+            listTab.title = '商品管理';
+            listTab.frame.title = listTab.title;
+            const label = listTab.button.querySelector('.wms-tab-label');
+            if (label) label.textContent = listTab.title;
+            selectTab(listTab.id);
+            listTab.frame.contentWindow.location.href = withFrameFlag(target.href);
+            save();
         }
         if (event.data.type === 'wms-tab-dirty') {
             const tab = tabs.find(item => item.frame.contentWindow === event.source);
@@ -293,6 +331,11 @@ if (new URLSearchParams(location.search).has('wms_tab')) {
         const link = event.target.closest('a[href]');
         if (!link || link.target === '_blank' || event.ctrlKey || event.metaKey || event.shiftKey || event.button !== 0) return;
         if (link.hasAttribute('download') || link.getAttribute('href').startsWith('#')) return;
+        if (link.hasAttribute('data-wms-product-list-link')) {
+            event.preventDefault();
+            parent.postMessage({type: 'wms-navigate-product-list', url: link.href}, location.origin);
+            return;
+        }
         if (link.hasAttribute('data-wms-return-to-list')) {
             event.preventDefault();
             parent.postMessage({type: 'wms-return-to-list'}, location.origin);

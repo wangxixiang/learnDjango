@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import account_views, management_views, views
+from . import account_views, management_views, product_views, views
 
 
 urlpatterns = [
@@ -49,4 +49,6 @@ urlpatterns = [
     path("inventory/snapshots/", views.inventory_snapshot_list, name="inventory_snapshot_list"),
     path("inventory/snapshots/import/", views.inventory_snapshot_import, name="inventory_snapshot_import"),
     path("inventory/snapshots/<int:snapshot_id>/", views.inventory_snapshot_detail, name="inventory_snapshot_detail"),
+    path("products/", product_views.product_list, name="customer_product_list"),
+    path("products/import/", product_views.product_import, name="customer_product_import"),
 ]

@@ -331,6 +331,8 @@ class WMSPermissionAnchor(AuditedModel):
             ("view_outbound_orders", "Can view outbound orders"),
             ("edit_outbound_orders", "Can edit outbound orders"),
             ("ship_outbound_orders", "Can ship outbound orders"),
+            ("view_customer_products", "Can view customer products"),
+            ("manage_customer_products", "Can manage customer products"),
         ]
 
     def __str__(self):

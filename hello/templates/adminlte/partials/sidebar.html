@@ -42,6 +42,8 @@
                     <li class="nav-item">
                         <a class="nav-link" href="{% url 'profile' %}"><i class="nav-icon bi bi-person"></i><p>个人资料</p></a>
                     </li>
+                    {% wms_can request.user "view_customer_products" as can_customer_products %}
+                    {% if can_customer_products %}<li class="nav-item"><a class="nav-link" href="{% url 'customer_product_list' %}"><i class="nav-icon bi bi-box-seam"></i><p>商品管理</p></a></li>{% endif %}
                     {% if request.current_warehouse %}
                         {% wms_can request.user "view_inbound_orders" as can_inbound %}
                         {% if can_inbound %}<li class="nav-item"><a class="nav-link" href="{% url 'inbound_list' %}"><i class="nav-icon bi bi-box-arrow-in-down"></i><p>入库单</p></a></li>{% endif %}
