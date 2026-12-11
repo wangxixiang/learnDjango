@@ -12,7 +12,9 @@ import xml.etree.ElementTree as ET
 from zoneinfo import ZoneInfo
 
 from django.db import IntegrityError, transaction
-from hello.models import InventorySnapshot, InventorySnapshotRow
+from hello.models import (
+    Customer, CustomerProduct, InventorySnapshot, InventorySnapshotRow, Location, Warehouse,
+)
 
 
 SOURCE_SYSTEM = "LINGXING"
@@ -198,6 +200,153 @@ def read_snapshot_rows(file_path, *, collect_errors=False):
     return (parsed, row_errors) if collect_errors else parsed
 
 
+_LINK_FIELDS = ("warehouse", "location", "customer", "customer_product", "product")
+_RAW_FIELDS = (
+    "source_fn_sku", "source_sku", "source_product_name", "source_warehouse",
+    "source_customer", "source_location", "source_area", "source_stock_property",
+    "source_total_stock", "source_unboxed_inventory", "source_locked_inventory",
+)
+_LABEL_SEPARATORS = re.compile(r"[\s\u3000()（）/_-]+")
+_IDENTIFIER_SEPARATORS = re.compile(r"[,，]")
+
+
+def _normalize_label(value):
+    return _LABEL_SEPARATORS.sub("", str(value or "")).casefold()
+
+
+def _label_tokens(value):
+    text = str(value or "").strip()
+    if not text:
+        return set()
+    tokens = {_normalize_label(text)}
+    prefix = re.split(r"[（(]", text, maxsplit=1)[0].strip()
+    if prefix:
+        tokens.add(_normalize_label(prefix))
+    inside = re.search(r"[（(](.*?)[）)]", text)
+    if inside and inside.group(1).strip():
+        tokens.add(_normalize_label(inside.group(1)))
+    return {token for token in tokens if token}
+
+
+def _unique_label_match(value, objects, fields):
+    source_tokens = _label_tokens(value)
+    if not source_tokens:
+        return None
+    matches = {}
+    for obj in objects:
+        candidate_tokens = set()
+        for field in fields:
+            candidate_tokens.update(_label_tokens(getattr(obj, field, None)))
+        if source_tokens & candidate_tokens:
+            matches[obj.pk] = obj
+    return next(iter(matches.values())) if len(matches) == 1 else None
+
+
+def _identifier_key(value):
+    return str(value or "").strip().casefold()
+
+
+class SnapshotAssociationResolver:
+    """Resolve source labels to local objects only when the match is unique."""
+
+    def __init__(self):
+        self.warehouses = list(Warehouse.objects.all())
+        self.customers = list(Customer.objects.all())
+        self.locations_by_warehouse_code = {}
+        for location in Location.objects.select_related("warehouse").all():
+            key = (location.warehouse_id, _identifier_key(location.code))
+            self.locations_by_warehouse_code.setdefault(key, []).append(location)
+
+        self.customer_products_by_sku = {}
+        self.customer_products_by_fnsku = {}
+        self.customer_products = list(
+            CustomerProduct.objects.select_related("customer", "product").prefetch_related("fnskus")
+        )
+        for customer_product in self.customer_products:
+            key = (customer_product.customer_id, _identifier_key(customer_product.customer_sku))
+            self.customer_products_by_sku.setdefault(key, []).append(customer_product)
+            for fnsku in customer_product.fnskus.all():
+                fnsku_key = (customer_product.customer_id, _identifier_key(fnsku.fnsku))
+                self.customer_products_by_fnsku.setdefault(fnsku_key, []).append(customer_product)
+
+    def resolve(self, rows):
+        for row in rows:
+            warehouse = _unique_label_match(
+                row.get("source_warehouse"), self.warehouses, ("code", "name")
+            )
+            customer = _unique_label_match(
+                row.get("source_customer"), self.customers, ("code", "name")
+            )
+
+            location = None
+            if warehouse is not None:
+                location_matches = self.locations_by_warehouse_code.get(
+                    (warehouse.pk, _identifier_key(row.get("source_location"))), []
+                )
+                if len(location_matches) == 1:
+                    location = location_matches[0]
+
+            customer_product = None
+            if customer is not None:
+                sku_matches = self.customer_products_by_sku.get(
+                    (customer.pk, _identifier_key(row.get("source_sku"))), []
+                )
+                if len(sku_matches) == 1:
+                    customer_product = sku_matches[0]
+                elif not sku_matches:
+                    fnsku_values = {
+                        _identifier_key(value)
+                        for value in _IDENTIFIER_SEPARATORS.split(str(row.get("source_fn_sku") or ""))
+                        if _identifier_key(value)
+                    }
+                    fnsku_matches = {
+                        candidate.pk: candidate
+                        for value in fnsku_values
+                        for candidate in self.customer_products_by_fnsku.get((customer.pk, value), [])
+                    }
+                    if len(fnsku_matches) == 1:
+                        customer_product = next(iter(fnsku_matches.values()))
+
+            row["warehouse"] = warehouse
+            row["location"] = location
+            row["customer"] = customer
+            row["customer_product"] = customer_product
+            row["product"] = customer_product.product if customer_product is not None else None
+        return rows
+
+
+def _backfill_existing_snapshot(snapshot, rows):
+    """Fill newly resolvable foreign keys for an identical, previously imported file."""
+    SnapshotAssociationResolver().resolve(rows)
+    with transaction.atomic():
+        locked_snapshot = InventorySnapshot.objects.select_for_update().get(pk=snapshot.pk)
+        stored_rows = list(
+            InventorySnapshotRow.objects.select_for_update()
+            .filter(snapshot=locked_snapshot)
+            .order_by("pk")
+        )
+        if len(stored_rows) != len(rows):
+            raise SnapshotImportError(
+                "This workbook was imported earlier, but its stored row count differs; refusing to relink it."
+            )
+
+        changed = []
+        for stored, source in zip(stored_rows, rows):
+            if any(getattr(stored, field) != source[field] for field in _RAW_FIELDS):
+                raise SnapshotImportError(
+                    "This workbook was imported earlier, but its stored row order or source values differ; refusing to relink it."
+                )
+            for field in _LINK_FIELDS:
+                target = source.get(field)
+                if getattr(stored, f"{field}_id") is None and target is not None:
+                    setattr(stored, field, target)
+                    if stored not in changed:
+                        changed.append(stored)
+        if changed:
+            InventorySnapshotRow.objects.bulk_update(changed, _LINK_FIELDS, batch_size=1000)
+        return locked_snapshot
+
+
 def import_inventory_snapshot(file_path, source_system=SOURCE_SYSTEM):
     path = Path(file_path)
     if not path.is_file():
@@ -208,10 +357,12 @@ def import_inventory_snapshot(file_path, source_system=SOURCE_SYSTEM):
     snapshot_no, snapshot_at = parse_snapshot_filename(path.name)
     content = path.read_bytes()
     digest = hashlib.sha256(content).hexdigest()
+    rows = read_snapshot_rows(path)
+
     existing = InventorySnapshot.objects.filter(source_sha256=digest).first()
     if existing:
-        return existing, 0, True
-    rows = read_snapshot_rows(path)
+        snapshot = _backfill_existing_snapshot(existing, rows)
+        return snapshot, 0, True
 
     conflict = InventorySnapshot.objects.filter(
         source_system=source_system, snapshot_no=snapshot_no
@@ -220,6 +371,8 @@ def import_inventory_snapshot(file_path, source_system=SOURCE_SYSTEM):
         raise SnapshotImportError(
             "A different workbook is already recorded for this source and snapshot number."
         )
+
+    SnapshotAssociationResolver().resolve(rows)
     try:
         with transaction.atomic():
             snapshot = InventorySnapshot.objects.create(

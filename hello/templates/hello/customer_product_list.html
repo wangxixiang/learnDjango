@@ -1,17 +1,23 @@
 {% extends "hello/base.html" %}
 {% load wms_tags %}
 {% block title %}商品管理{% endblock %}
-{% block page_title %}{% endblock %}
+{% block content_header %}{% endblock %}
+{% block extra_css %}
+{{ block.super }}
+<style>
+  .customer-product-table-scroll { max-height: calc(100vh - 19rem); overflow-y: auto; }
+</style>
+{% endblock %}
 {% block content %}
 <div class="container-fluid py-3">
   <div class="card mb-3"><div class="card-body"><form method="get" class="row g-3 align-items-end">
-    <div class="col-12 col-md-4"><label class="form-label" for="sku">SKU</label><input class="form-control" id="sku" name="sku" value="{{ sku }}"></div>
-    <div class="col-12 col-md-4"><label class="form-label" for="fnsku">FNSKU</label><input class="form-control" id="fnsku" name="fnsku" value="{{ fnsku }}"></div>
-    <div class="col-12 col-md-4"><label class="form-label" for="customer">客户</label><select class="form-select" id="customer" name="customer"><option value="">全部客户</option>{% for customer in customers %}<option value="{{ customer.pk }}" {% if customer.pk|stringformat:"s" == customer_id %}selected{% endif %}>{{ customer.code|default:customer.name }} — {{ customer.name }}</option>{% endfor %}</select></div>
-    <div class="col-12 d-flex gap-2"><button class="btn btn-primary" type="submit">搜索</button><a class="btn btn-outline-secondary" href="{% url 'customer_product_list' %}">重置</a>{% if can_manage %}<a class="btn btn-primary" href="{% url 'customer_product_import' %}"><i class="bi bi-upload me-1"></i>导入产品</a>{% endif %}</div>
+    <div class="col-12 col-md-2"><label class="form-label" for="sku">SKU</label><input class="form-control" id="sku" name="sku" value="{{ sku }}"></div>
+    <div class="col-12 col-md-2"><label class="form-label" for="fnsku">FNSKU</label><input class="form-control" id="fnsku" name="fnsku" value="{{ fnsku }}"></div>
+    <div class="col-12 col-md-3"><label class="form-label" for="customer">客户</label><select class="form-select" id="customer" name="customer"><option value="">全部客户</option>{% for customer in customers %}<option value="{{ customer.pk }}" {% if customer.pk|stringformat:"s" == customer_id %}selected{% endif %}>{{ customer.code|default:customer.name }} — {{ customer.name }}</option>{% endfor %}</select></div>
+    <div class="col-12 col-md-5 d-flex gap-2 justify-content-md-end"><button class="btn btn-primary" type="submit">搜索</button><a class="btn btn-outline-secondary" data-wms-product-list-link href="{% url 'customer_product_list' %}">重置</a>{% if can_manage %}<a class="btn btn-primary" href="{% url 'customer_product_import' %}"><i class="bi bi-upload me-1"></i>导入产品</a>{% endif %}</div>
   </form></div></div>
-  <div class="card"><div class="card-header d-flex justify-content-between align-items-center"><h2 class="h5 mb-0">商品列表</h2><a class="btn btn-sm btn-outline-secondary" href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page={{ page_obj.number }}" title="刷新" aria-label="刷新"><i class="bi bi-arrow-clockwise"></i></a></div>
-  <div class="table-responsive"><table class="table table-striped table-hover align-middle mb-0"><thead><tr><th>SKU</th><th>商品名称</th><th>FNSKU</th><th>客户</th><th>OMS 尺寸</th><th>WMS 尺寸</th><th>OMS 重量</th><th>WMS 重量</th><th>危险品类型</th><th>最后修改时间</th><th>完整信息</th></tr></thead><tbody>
+  <div class="card"><div class="card-header d-flex justify-content-between align-items-center"><h2 class="h5 mb-0">商品列表</h2><a class="btn btn-sm btn-outline-secondary" data-wms-product-list-link href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page={{ page_obj.number }}" title="刷新" aria-label="刷新"><i class="bi bi-arrow-clockwise"></i></a></div>
+  <div class="table-responsive customer-product-table-scroll"><table class="table table-striped table-hover align-middle mb-0"><thead><tr><th>SKU</th><th>商品名称</th><th>FNSKU</th><th>客户</th><th>OMS 尺寸</th><th>WMS 尺寸</th><th>OMS 重量</th><th>WMS 重量</th><th>危险品类型</th><th>最后修改时间</th><th>完整信息</th></tr></thead><tbody>
   {% for item in page_obj %}<tr><td>{{ item.customer_sku }}</td><td>{{ item.name }}</td><td>{% for f in item.fnskus.all %}<span class="badge text-bg-light border me-1">{{ f.fnsku }}</span>{% empty %}-{% endfor %}</td><td>{{ item.customer.name }}</td>
   <td>{% if item.oms_length is None and item.oms_width is None and item.oms_height is None %}-{% else %}{{ item.oms_length|trim_decimal }} × {{ item.oms_width|trim_decimal }} × {{ item.oms_height|trim_decimal }} cm{% endif %}</td>
   <td>{% if item.wms_length is None and item.wms_width is None and item.wms_height is None %}-{% else %}{{ item.wms_length|trim_decimal }} × {{ item.wms_width|trim_decimal }} × {{ item.wms_height|trim_decimal }} cm{% endif %}</td>
