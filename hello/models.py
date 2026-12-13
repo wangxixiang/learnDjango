@@ -619,6 +619,7 @@ class InboundOrder(AuditedModel):
 
     fba_order_id = models.CharField(max_length=100, blank=True, default="")
     remark = models.TextField(blank=True, default="")
+    receiving_remark = models.TextField(blank=True, default="")
     tracking_no = models.TextField(blank=True, default="")
     shipping_carrier = models.CharField(max_length=150, blank=True, default="")
     signed_at = models.DateTimeField(null=True, blank=True)

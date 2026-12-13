@@ -47,6 +47,7 @@
                     {% if request.current_warehouse %}
                         {% wms_can request.user "view_inbound_orders" as can_inbound %}
                         {% if can_inbound %}<li class="nav-item"><a class="nav-link" href="{% url 'inbound_list' %}"><i class="nav-icon bi bi-box-arrow-in-down"></i><p>入库单</p></a></li>{% endif %}
+                        {% if can_inbound %}<li class="nav-item"><a class="nav-link" href="{% url 'inbound_daily_report' %}"><i class="nav-icon bi bi-graph-up"></i><p>入库日报</p></a></li>{% endif %}
                         {% wms_can request.user "create_inbound_orders" as can_create_inbound %}
                         {% if can_create_inbound %}<li class="nav-item"><a class="nav-link" href="{% url 'inbound_create' %}"><i class="nav-icon bi bi-plus-square"></i><p>新建入库</p></a></li>{% endif %}
                         {% wms_can request.user "view_inventory_wms" as can_inventory %}

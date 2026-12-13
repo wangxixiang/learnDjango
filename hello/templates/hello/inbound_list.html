@@ -19,27 +19,6 @@
         .inbound-status-putawayed { color: #fff; background-color: #146c43; }
         .inbound-table-scroll { max-height: min(60vh, 38rem); overflow: auto; }
         .inbound-table-scroll thead th { position: sticky; top: 0; z-index: 2; background-color: #f8f9fa; }
-        body.wms-tab-page .container-fluid {
-            height: calc(100vh - 2rem);
-            height: calc(100dvh - 2rem);
-            display: flex;
-            flex-direction: column;
-            min-height: 0;
-        }
-        body.wms-tab-page .container-fluid > .card:last-child {
-            display: flex;
-            flex: 1 1 auto;
-            flex-direction: column;
-            min-height: 0;
-        }
-        body.wms-tab-page .container-fluid > .card:last-child > .card-body {
-            display: flex;
-            flex: 1 1 auto;
-            flex-direction: column;
-            min-height: 0;
-        }
-        body.wms-tab-page .inbound-table-scroll { flex: 1 1 auto; height: auto; max-height: none; min-height: 0; }
-        body.wms-tab-page .container-fluid > .card:last-child > .card-footer { flex: 0 0 auto; }
         @media (max-width: 1199.98px) {
             .inbound-filter-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
             .inbound-filter-actions { grid-column: 1 / -1; }

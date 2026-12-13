@@ -30,6 +30,7 @@ urlpatterns = [
     path("account/password-expired/", account_views.password_expired, name="password_expired"),
     path("hello/<name>", views.hello_there, name="hello_there"),
     path("inbound/", views.inbound_list, name="inbound_list"),
+    path("inbound/daily/", views.inbound_daily_report, name="inbound_daily_report"),
     path("inbound/import/", views.inbound_import, name="inbound_import"),
     path("inbound/<int:order_id>/cancel/", views.inbound_cancel, name="inbound_cancel"),
     path("history/inbound/", management_views.historical_inbound, name="historical_inbound"),

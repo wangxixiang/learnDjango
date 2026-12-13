@@ -1,5 +1,7 @@
 import re
 import logging
+from datetime import datetime as datetime_class, time as datetime_time, timedelta, timezone as datetime_timezone
+from zoneinfo import ZoneInfo
 
 logger = logging.getLogger(__name__)
 from django.contrib import messages
@@ -7,12 +9,14 @@ from django.shortcuts import render, redirect
 from django.utils.timezone import datetime
 from django.http import HttpResponse, request
 from django.db import transaction
-from django.db.models import Count, Sum, OuterRef, Subquery, IntegerField, Q, Prefetch
+from django.db.models import Count, Sum, Max, OuterRef, Subquery, IntegerField, CharField, Q, Prefetch, F, Value, Case, When
 from django.core.paginator import Paginator
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
 from django.utils.dateparse import parse_date
+from django.utils import timezone
+from django.db.models.functions import Coalesce
 from django.core.exceptions import ValidationError
 from hello.snapshot_import import SnapshotImportError, import_inventory_snapshot
 from hello.snapshot_uploads import (
@@ -199,6 +203,126 @@ def inbound_list(request):
     )
 
 
+def inbound_daily_report(request):
+    """Show inbound processing progress for orders signed in a Berlin date range."""
+    _authorize_business(request, "view_inbound_orders")
+
+    berlin = ZoneInfo("Europe/Berlin")
+    today = timezone.localdate(timezone=berlin)
+    raw_start = request.GET.get("start_date", "").strip()
+    raw_end = request.GET.get("end_date", "").strip()
+    date_error = ""
+    start_date = parse_date(raw_start) if raw_start else None
+    end_date = parse_date(raw_end) if raw_end else None
+
+    if not raw_start and not raw_end:
+        start_date = end_date = today
+    elif (raw_start and start_date is None) or (raw_end and end_date is None):
+        date_error = "日期格式无效，请选择有效的开始日期和结束日期。"
+    else:
+        start_date = start_date or end_date
+        end_date = end_date or start_date
+        if start_date > end_date:
+            date_error = "开始日期不能晚于结束日期。"
+
+    if date_error:
+        start_date = end_date = today
+
+    start_local = datetime_class.combine(start_date, datetime_time.min, tzinfo=berlin)
+    end_local = datetime_class.combine(end_date + timedelta(days=1), datetime_time.min, tzinfo=berlin)
+    start_utc = start_local.astimezone(datetime_timezone.utc)
+    end_utc = end_local.astimezone(datetime_timezone.utc)
+
+    # This is the single report cohort. Every metric and both tables derive from it.
+    base_orders = InboundOrder.objects.filter(
+        warehouse=request.current_warehouse,
+        signed_at__gte=start_utc,
+        signed_at__lt=end_utc,
+    ).exclude(status=InboundStatus.CANCELLED)
+
+    signed_order_count = base_orders.count()
+    counted_order_count = base_orders.filter(
+        status__in=(InboundStatus.COUNTED, InboundStatus.PUTAWAYING, InboundStatus.PUTAWAYED)
+    ).count()
+    putaway_order_count = base_orders.filter(status=InboundStatus.PUTAWAYED).count()
+
+    expected_per_order = InboundItem.objects.filter(
+        inbound_order_id=OuterRef("pk")
+    ).order_by().values("inbound_order_id").annotate(
+        max_expected=Max("expected_return_qty")
+    ).values("max_expected")[:1]
+    expected_total = base_orders.annotate(
+        _expected_qty=Coalesce(
+            Subquery(expected_per_order, output_field=IntegerField()),
+            Value(0),
+            output_field=IntegerField(),
+        )
+    ).aggregate(total=Coalesce(Sum("_expected_qty"), Value(0), output_field=IntegerField()))["total"]
+
+    report_items = InboundItem.objects.filter(inbound_order_id__in=base_orders.values("pk"))
+    item_totals = report_items.aggregate(
+        received=Coalesce(Sum("received_qty"), Value(0), output_field=IntegerField()),
+        putaway=Coalesce(Sum("putaway_qty"), Value(0), output_field=IntegerField()),
+    )
+
+    missing_orders = base_orders.filter(
+        status__in=(InboundStatus.SIGNED, InboundStatus.COUNTING, InboundStatus.COUNTED, InboundStatus.PUTAWAYING)
+    ).select_related("customer").annotate(
+        missing_operation=Case(
+            When(status__in=(InboundStatus.SIGNED, InboundStatus.COUNTING), then=Value("已签收未清点")),
+            When(status__in=(InboundStatus.COUNTED, InboundStatus.PUTAWAYING), then=Value("已清点未上架")),
+            output_field=CharField(),
+        )
+    ).order_by("signed_at", "code", "pk")
+
+    per_order_quantities = base_orders.select_related("customer").annotate(
+        expected_qty=Coalesce(Max("items__expected_return_qty"), Value(0), output_field=IntegerField()),
+        received_qty=Coalesce(Sum("items__received_qty"), Value(0), output_field=IntegerField()),
+        putaway_qty=Coalesce(Sum("items__putaway_qty"), Value(0), output_field=IntegerField()),
+    ).filter(~(
+        Q(expected_qty=F("received_qty"))
+        & Q(received_qty=F("putaway_qty"))
+        & Q(expected_qty=F("putaway_qty"))
+    )).order_by("signed_at", "code", "pk")
+
+    page_size = 20
+    missing_paginator = Paginator(missing_orders, page_size)
+    mismatch_paginator = Paginator(per_order_quantities, page_size)
+    missing_page = missing_paginator.get_page(request.GET.get("missing_page"))
+    mismatch_page = mismatch_paginator.get_page(request.GET.get("mismatch_page"))
+    missing_order_codes = "\n".join(missing_orders.values_list("code", flat=True))
+    mismatch_order_codes = "\n".join(per_order_quantities.values_list("code", flat=True))
+
+    missing_params = request.GET.copy()
+    missing_params.pop("missing_page", None)
+    missing_params["start_date"] = start_date.isoformat()
+    missing_params["end_date"] = end_date.isoformat()
+    mismatch_params = request.GET.copy()
+    mismatch_params.pop("mismatch_page", None)
+    mismatch_params["start_date"] = start_date.isoformat()
+    mismatch_params["end_date"] = end_date.isoformat()
+
+    return render(request, "hello/inbound_daily_report.html", {
+        "start_date": start_date.isoformat(),
+        "end_date": end_date.isoformat(),
+        "date_error": date_error,
+        "signed_order_count": signed_order_count,
+        "counted_order_count": counted_order_count,
+        "putaway_order_count": putaway_order_count,
+        "expected_total": expected_total,
+        "received_total": item_totals["received"],
+        "putaway_total": item_totals["putaway"],
+        "missing_page": missing_page,
+        "missing_paginator": missing_paginator,
+        "missing_order_codes": missing_order_codes,
+        "mismatch_page": mismatch_page,
+        "mismatch_paginator": mismatch_paginator,
+        "mismatch_order_codes": mismatch_order_codes,
+        "missing_query": missing_params.urlencode(),
+        "mismatch_query": mismatch_params.urlencode(),
+    })
+
+
 @transaction.atomic
 def inbound_create(request):
     _authorize_business(request, "create_inbound_orders", write=True)
@@ -378,9 +502,34 @@ def inbound_item_create(request, order_id):
 
 def inbound_detail(request, order_id):
     _authorize_business(request, "view_inbound_orders")
-    order = get_object_or_404(InboundOrder.objects.filter(warehouse=request.current_warehouse), id=order_id)
+    order = get_object_or_404(
+        InboundOrder.objects.select_related("warehouse", "customer", "created_by", "created_by__wms_profile")
+        .filter(warehouse=request.current_warehouse),
+        id=order_id,
+    )
 
-    items = order.items.all()
+    item_queryset = order.items.select_related("customer_product").order_by("customer_product__customer_sku", "pk")
+    paginator = Paginator(item_queryset, 50)
+    items_page = paginator.get_page(request.GET.get("page"))
+    items = items_page.object_list
+    active_step = {
+        InboundStatus.DRAFT: 1,
+        InboundStatus.EXPECTED: 1,
+        InboundStatus.RECEIVING: 2,
+        InboundStatus.SIGNED: 2,
+        InboundStatus.COUNTING: 3,
+        InboundStatus.COUNTED: 3,
+        InboundStatus.PUTAWAYING: 4,
+        InboundStatus.PUTAWAYED: 4,
+        InboundStatus.CANCELLED: 1,
+    }.get(order.status, 1)
+    timeline = [
+        {"label": "创建", "at": order.created_at, "operator": order.created_by, "done": bool(order.created_at), "index": 1},
+        {"label": "签收", "at": order.signed_at, "operator": None, "done": bool(order.signed_at), "index": 2},
+        {"label": "清点", "at": order.counting_at, "operator": None, "done": bool(order.counting_at), "index": 3},
+        {"label": "上架", "at": order.putaway_at, "operator": None, "done": bool(order.putaway_at), "index": 4},
+    ]
+    fnsku_count = order.items.exclude(fnsku="").values("fnsku").distinct().count()
     can_receive = False
     can_cancel = order.status in {InboundStatus.DRAFT, InboundStatus.EXPECTED, InboundStatus.RECEIVING} and has_wms_permission(request.user, "edit_inbound_orders")
     return render(
@@ -389,6 +538,10 @@ def inbound_detail(request, order_id):
         {
             "order": order,
             "items": items,
+            "items_page": items_page,
+            "active_step": active_step,
+            "timeline": timeline,
+            "fnsku_count": fnsku_count,
             "can_receive": can_receive,
             "can_cancel": can_cancel,
         },
