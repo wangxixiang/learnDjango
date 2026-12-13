@@ -14,6 +14,32 @@
             align-items: end;
         }
         .inbound-filter-actions { display: flex; gap: .5rem; white-space: nowrap; }
+        .inbound-status-counted { color: #fff; background-color: #0f766e; }
+        .inbound-status-putawaying { color: #fff; background-color: #6f42c1; }
+        .inbound-status-putawayed { color: #fff; background-color: #146c43; }
+        .inbound-table-scroll { max-height: min(60vh, 38rem); overflow: auto; }
+        .inbound-table-scroll thead th { position: sticky; top: 0; z-index: 2; background-color: #f8f9fa; }
+        body.wms-tab-page .container-fluid {
+            height: calc(100vh - 2rem);
+            height: calc(100dvh - 2rem);
+            display: flex;
+            flex-direction: column;
+            min-height: 0;
+        }
+        body.wms-tab-page .container-fluid > .card:last-child {
+            display: flex;
+            flex: 1 1 auto;
+            flex-direction: column;
+            min-height: 0;
+        }
+        body.wms-tab-page .container-fluid > .card:last-child > .card-body {
+            display: flex;
+            flex: 1 1 auto;
+            flex-direction: column;
+            min-height: 0;
+        }
+        body.wms-tab-page .inbound-table-scroll { flex: 1 1 auto; height: auto; max-height: none; min-height: 0; }
+        body.wms-tab-page .container-fluid > .card:last-child > .card-footer { flex: 0 0 auto; }
         @media (max-width: 1199.98px) {
             .inbound-filter-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
             .inbound-filter-actions { grid-column: 1 / -1; }
@@ -78,7 +104,7 @@
 
     <div class="card">
         <div class="card-body p-0">
-            <div class="table-responsive">
+            <div class="table-responsive inbound-table-scroll">
                 <table class="table table-striped table-hover align-middle mb-0">
                     <thead>
                         <tr>
@@ -88,9 +114,9 @@
                             <th scope="col">FNSKU*数量</th>
                             <th scope="col">客户</th>
                             <th scope="col">移除订单 Order ID</th>
-                            <th scope="col"><a href="{{ sort_links.created_at }}">创建时间{% if sort_field == "created_at" %}{% if sort_direction == "asc" %} ↑{% else %} ↓{% endif %}{% endif %}</a></th>
-                            <th scope="col"><a href="{{ sort_links.signed_at }}">签收时间{% if sort_field == "signed_at" %}{% if sort_direction == "asc" %} ↑{% else %} ↓{% endif %}{% endif %}</a></th>
-                            <th scope="col"><a href="{{ sort_links.counting_at }}">收货时间{% if sort_field == "counting_at" %}{% if sort_direction == "asc" %} ↑{% else %} ↓{% endif %}{% endif %}</a></th>
+                            <th scope="col"><a href="{{ sort_links.created_at }}" data-wms-same-tab>创建时间{% if sort_field == "created_at" %}{% if sort_direction == "asc" %} ↑{% else %} ↓{% endif %}{% endif %}</a></th>
+                            <th scope="col"><a href="{{ sort_links.signed_at }}" data-wms-same-tab>签收时间{% if sort_field == "signed_at" %}{% if sort_direction == "asc" %} ↑{% else %} ↓{% endif %}{% endif %}</a></th>
+                            <th scope="col"><a href="{{ sort_links.putaway_at }}" data-wms-same-tab>上架时间{% if sort_field == "putaway_at" %}{% if sort_direction == "asc" %} ↑{% else %} ↓{% endif %}{% endif %}</a></th>
                             <th scope="col">状态</th>
                         </tr>
                     </thead>
@@ -98,16 +124,16 @@
                         {% for order in inbound_orders %}
                         <tr>
                             <td><a href="{% url 'inbound_detail' order.id %}">{{ order.code }}</a></td>
-                            <td title="{{ order.tracking_no }}">{{ order.tracking_no|default:"—"|truncatechars:24 }}</td>
+                            <td><span class="d-inline-block text-truncate align-bottom" style="max-width: 13rem" title="{{ order.tracking_no|default:'—' }}">{{ order.tracking_no|default:"—"|truncatechars:24 }}</span></td>
                             <td>{{ order.return_quantity_display }}</td>
                             <td>{% if order.fnsku_count %}<span title="{{ order.fnsku_tooltip }}">{{ order.fnsku_display }}</span>{% else %}—{% endif %}</td>
                             <td>{{ order.customer.name }}</td>
                             <td>{{ order.fba_order_id|default:"—" }}</td>
                             <td>{% if order.created_at %}{{ order.created_at|date:"Y-m-d H:i:s" }}{% else %}—{% endif %}</td>
                             <td>{% if order.signed_at %}{{ order.signed_at|date:"Y-m-d H:i:s" }}{% else %}—{% endif %}</td>
-                            <td>{% if order.counting_at %}{{ order.counting_at|date:"Y-m-d H:i:s" }}{% else %}—{% endif %}</td>
+                            <td>{% if order.putaway_at %}{{ order.putaway_at|date:"Y-m-d H:i:s" }}{% else %}—{% endif %}</td>
                             <td>
-                                <span class="badge {% if order.status == 1 %}text-bg-secondary{% elif order.status == 2 %}text-bg-info{% elif order.status == 3 or order.status == 5 or order.status == 7 %}text-bg-warning{% elif order.status == 4 or order.status == 6 or order.status == 8 %}text-bg-success{% elif order.status == 9 %}text-bg-danger{% else %}text-bg-secondary{% endif %}">
+                                <span class="badge {% if order.status == 1 %}text-bg-secondary{% elif order.status == 2 %}text-bg-primary{% elif order.status == 3 %}text-bg-info{% elif order.status == 4 %}text-bg-success{% elif order.status == 5 %}text-bg-warning{% elif order.status == 6 %}inbound-status-counted{% elif order.status == 7 %}inbound-status-putawaying{% elif order.status == 8 %}inbound-status-putawayed{% elif order.status == 9 %}text-bg-danger{% else %}text-bg-secondary{% endif %}">
                                     {{ order.get_status_display }}
                                 </span>
                             </td>
@@ -124,7 +150,7 @@
             <nav aria-label="入库单分页">
                 <ul class="pagination pagination-sm mb-0 flex-wrap">
                     {% if page_obj.has_previous %}
-                    <li class="page-item"><a class="page-link" href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page={{ page_obj.previous_page_number }}">上一页</a></li>
+                    <li class="page-item"><a class="page-link" data-wms-same-tab href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page={{ page_obj.previous_page_number }}">上一页</a></li>
                     {% else %}
                     <li class="page-item disabled"><span class="page-link">上一页</span></li>
                     {% endif %}
@@ -135,12 +161,12 @@
                         {% elif page_number == page_obj.number %}
                         <li class="page-item active"><span class="page-link" aria-current="page">{{ page_number }}</span></li>
                         {% else %}
-                        <li class="page-item"><a class="page-link" href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page={{ page_number }}">{{ page_number }}</a></li>
+                        <li class="page-item"><a class="page-link" data-wms-same-tab href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page={{ page_number }}">{{ page_number }}</a></li>
                         {% endif %}
                     {% endfor %}
 
                     {% if page_obj.has_next %}
-                    <li class="page-item"><a class="page-link" href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page={{ page_obj.next_page_number }}">下一页</a></li>
+                    <li class="page-item"><a class="page-link" data-wms-same-tab href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page={{ page_obj.next_page_number }}">下一页</a></li>
                     {% else %}
                     <li class="page-item disabled"><span class="page-link">下一页</span></li>
                     {% endif %}

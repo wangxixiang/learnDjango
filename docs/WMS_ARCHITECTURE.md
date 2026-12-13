@@ -139,11 +139,12 @@
 
 ### 当前代码事实
 
-- 入库数据模型包括状态、仓库、客户和明细；明细对“入库单 + 客户商品”有唯一约束。参见 `hello/models.py`、`hello/migrations/0001_initial.py`、`hello/migrations/0002_inbounditem_unique_inbound_order_product.py`。
+- 入库数据模型包括状态、仓库、客户和明细；明细对“入库单 + 客户商品 + 库存属性”有唯一约束。参见 `hello/models.py`、`hello/migrations/0019_remove_inbounditem_unique_inbound_order_product_and_more.py`。
 - 入库 URL 和视图支持单据列表（筛选、汇总、分页）、创建、增加明细、详情和收货。添加明细时有数量正整数、客户商品归属和重复商品校验。参见 `hello/urls.py`、`hello/views.py`。
+- 入库单列表状态标签使用独立配色：草稿灰色、预计到货蓝色、收货中青色、已签收绿色、清点中橙色、已清点蓝绿色、上架中紫色、已上架深绿色、已取消红色。自定义色值为已清点 `#0f766e`、上架中 `#6f42c1`、已上架 `#146c43`；其余状态使用 Bootstrap 的 secondary、primary、info、success、warning、danger 语义色。实现位于 `hello/templates/hello/inbound_list.html`。
 - 收货视图只接受 POST；收货逻辑通过 `transaction.atomic` 更新 `RECEIVING-01` 库位的可用库存、创建库存流水、更新单据状态并写操作日志。若发生异常则事务回滚。参见 `hello/views.py`。
 - 目前代码使用固定库位编码 `RECEIVING-01`。未确认所有仓库均配置该库位，也未从源码确认收货业务是否需要分配到其他库位。
-- 入库状态枚举含草稿、预期、收货中、已收货、关闭、取消等值；当前可见收货路径从草稿直接改为已收货，未发现其他状态转换流程。
+- 入库状态枚举包括草稿、预计到货、收货中、已签收、清点中、已清点、上架中、已上架和已取消；当前可见收货路径从草稿直接改为已收货，未发现其他状态转换流程。
 - 出库单和明细模型及状态枚举已定义并在 Django Admin 注册，但本次未发现出库路由、视图、业务模板、库存扣减或出库流水写入流程。参见 `hello/models.py`、`hello/admin.py`。
 
 ### 后续建议

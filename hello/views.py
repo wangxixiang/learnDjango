@@ -86,7 +86,7 @@ def inbound_list(request):
         parsed_date_to = None
 
     sort_field = request.GET.get("sort", "created_at")
-    if sort_field not in {"created_at", "signed_at", "counting_at"}:
+    if sort_field not in {"created_at", "signed_at", "putaway_at"}:
         sort_field = "created_at"
     sort_direction = request.GET.get("direction", "desc")
     if sort_direction not in {"asc", "desc"}:
@@ -143,7 +143,7 @@ def inbound_list(request):
     query_params.pop("page", None)
     query_params["page_size"] = str(page_size)
     sort_links = {}
-    for field in ("created_at", "signed_at", "counting_at"):
+    for field in ("created_at", "signed_at", "putaway_at"):
         params = request.GET.copy()
         params.pop("page", None)
         params["sort"] = field
