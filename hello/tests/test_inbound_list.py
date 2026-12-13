@@ -37,7 +37,7 @@ class InboundListTest(TestCase):
                 code=f"INB-B-{index:03}",
                 customer=self.customer_b,
                 warehouse=self.warehouse_b,
-                status=InboundStatus.RECEIVED,
+                status=InboundStatus.SIGNED,
             )
 
     def get_list(self, params=None):
@@ -93,7 +93,7 @@ class InboundListTest(TestCase):
         self.assertTrue(all(o.customer_id == self.customer_a.id for o in response.context["inbound_orders"]))
 
     def test_status_filter(self):
-        response = self.get_list({"status": InboundStatus.RECEIVED})
+        response = self.get_list({"status": InboundStatus.SIGNED})
         self.assertEqual(response.context["paginator"].count, 0)
         self.assertEqual(len(response.context["inbound_orders"]), 0)
 

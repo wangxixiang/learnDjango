@@ -4,7 +4,7 @@ from django.urls import reverse
 from hello.models import (
     Customer,
     InboundItem,
-    InboundOrderStatus,
+    InboundStatus,
     Location,
     Product,
     CustomerProduct,
@@ -151,7 +151,7 @@ class InboundItemTest(TestCase):
     # 测试已经收货的订单不能再添加新的入库明细
     def test_received_order_rejects_new_item(self):
 
-        self.order.status = InboundOrderStatus.RECEIVED
+        self.order.status = InboundStatus.SIGNED
         self.order.save()
         # # 6. 创建入库单明细
         # self.item = InboundItem.objects.create(

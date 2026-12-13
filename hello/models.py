@@ -470,15 +470,6 @@ class InventoryStatus(models.IntegerChoices):
 
 
 # models.IntegerChoices：定义一组整数状态选项，不会创建独立数据库表。
-class InboundOrderStatus(models.IntegerChoices):
-    DRAFT = 1
-    EXPECTED = 2
-    RECEIVING = 3
-    RECEIVED = 4
-    CLOSED = 5
-    CANCELLED = 6
-
-
 # models.Model：定义数据库中的一张表
 class Inventory(AuditedModel):
     id = models.BigAutoField(primary_key=True)
@@ -601,15 +592,18 @@ class InboundStatus(models.IntegerChoices):
     DRAFT = 1, "草稿"
     EXPECTED = 2, "预计到货"
     RECEIVING = 3, "收货中"
-    RECEIVED = 4, "已收货"
-    CLOSED = 5, "已关闭"
-    CANCELLED = 6, "已取消"
+    SIGNED = 4, "已签收"
+    COUNTING = 5, "清点中"
+    COUNTED = 6, "已清点"
+    PUTAWAYING = 7, "上架中"
+    PUTAWAYED = 8, "已上架"
+    CANCELLED = 9, "已取消"
 
 
 class InboundOrder(AuditedModel):
     id = models.BigAutoField(primary_key=True)
 
-    code = models.CharField(max_length=100)
+    code = models.CharField(max_length=100, unique=True)
 
     warehouse = models.ForeignKey(
         Warehouse, on_delete=models.PROTECT, related_name="inbound_orders"
@@ -623,6 +617,14 @@ class InboundOrder(AuditedModel):
         choices=InboundStatus.choices, default=InboundStatus.DRAFT
     )
 
+    fba_order_id = models.CharField(max_length=100, blank=True, default="")
+    remark = models.TextField(blank=True, default="")
+    tracking_no = models.TextField(blank=True, default="")
+    shipping_carrier = models.CharField(max_length=150, blank=True, default="")
+    signed_at = models.DateTimeField(null=True, blank=True)
+    counting_at = models.DateTimeField(null=True, blank=True)
+    putaway_at = models.DateTimeField(null=True, blank=True)
+
     def __str__(self):
         return self.code
 
@@ -633,6 +635,10 @@ class InboundOrder(AuditedModel):
 
 
 class InboundItem(AuditedModel):
+    class InventoryProperty(models.TextChoices):
+        GOOD = "正品", "正品"
+        DEFECTIVE = "次品", "次品"
+
     id = models.BigAutoField(primary_key=True)
 
     inbound_order = models.ForeignKey(
@@ -644,13 +650,25 @@ class InboundItem(AuditedModel):
     )
 
     quantity = models.PositiveIntegerField()
+    inventory_properties = models.CharField(
+        max_length=8,
+        choices=InventoryProperty.choices,
+        default=InventoryProperty.GOOD,
+    )
+    expected_return_qty = models.PositiveIntegerField(null=True, blank=True)
+    received_qty = models.PositiveIntegerField(null=True, blank=True)
+    putaway_qty = models.PositiveIntegerField(null=True, blank=True)
 
     class Meta:
         constraints = [
             models.UniqueConstraint(
-                fields=["inbound_order", "customer_product"],
-                name="unique_inbound_order_product",
-            )
+                fields=["inbound_order", "customer_product", "inventory_properties"],
+                name="unique_inbound_order_product_property",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(inventory_properties__in=["正品", "次品"]),
+                name="valid_inbound_inventory_properties",
+            ),
         ]
 
     def __str__(self):

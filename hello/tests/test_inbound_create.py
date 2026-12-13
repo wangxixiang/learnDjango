@@ -88,6 +88,23 @@ class InboundCreateTest(TestCase):
         self.assertContains(response, "重复")
         self.assertFalse(InboundOrder.objects.filter(code="IN-CREATE-004").exists())
 
+    def test_same_product_can_be_added_once_per_inventory_property(self):
+        response = self.client.post(self.url, {
+            "code": "IN-CREATE-005",
+            "customer": str(self.customer.pk),
+            "customer_product": [str(self.customer_product_a.pk), str(self.customer_product_a.pk)],
+            "quantity": ["1", "2"],
+            "inventory_properties": ["正品", "次品"],
+        })
+
+        self.assertRedirects(response, reverse("inbound_list"), fetch_redirect_response=False)
+        order = InboundOrder.objects.get(code="IN-CREATE-005")
+        self.assertEqual(order.items.count(), 2)
+        self.assertSetEqual(
+            set(order.items.values_list("inventory_properties", flat=True)),
+            {"正品", "次品"},
+        )
+
     def test_get_displays_inline_item_row(self):
         response = self.client.get(self.url)
 

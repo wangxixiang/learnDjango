@@ -29,7 +29,6 @@ from hello.models import (
     Location,
     Warehouse,
     InventoryStatus,
-    InboundOrderStatus,
     InboundStatus,
     InboundOrder,
     Customer,
@@ -41,6 +40,7 @@ from hello.models import (
 )
 from hello.services.warehouse_access import accessible_warehouses
 from hello.services.operation_log import create_operation_log
+from hello.inbound_import import InboundImportError, precheck_inbound_import, confirm_inbound_import
 
 print("http://127.0.0.1:8000/hello/VSCode")
 print("http://127.0.0.1:8000/admin")
@@ -59,79 +59,12 @@ def home(request):
 # 1. 更新库存数量。
 # 2. 创建库存流水。
 # 3. 将入库单状态改为已收货。
-@transaction.atomic
 def inbound_receive(request, order_id):
-    try:
-        _authorize_business(request, "receive_inbound_orders", write=True)
-        order = get_object_or_404(InboundOrder.objects.filter(warehouse=request.current_warehouse), id=order_id)
-        before_state={"status": order.status, "warehouse_id": order.warehouse_id}
-
-        if request.method != "POST":
-            return redirect("inbound_detail", order_id=order.id)
-        # 防止重复收货，只有草稿状态的订单才能收货
-        if order.status != InboundOrderStatus.DRAFT:
-            messages.warning(request, "该入库单已处理，不能重复收货。")
-            return redirect("inbound_detail", order_id=order.id)
-
-        items = order.items.all()
-        items_count = 0
-        total_quantity = 0
-        # Older warehouses may not have had the receiving location created.
-        # Create it atomically so a valid receipt can still be completed.
-        location, _ = Location.objects.get_or_create(
-            warehouse=order.warehouse,
-            code="RECEIVING-01",
-        )
-        for item in items:
-            items_count += 1
-            total_quantity += item.quantity
-
-            # 查询或者新增
-            inventory, created = Inventory.objects.get_or_create(
-                location_id=location.id,
-                customer_product=item.customer_product,
-                status=InventoryStatus.AVAILABLE,
-                defaults={
-                    "quantity": 0,
-                },
-            )
-
-            inventory.quantity += item.quantity
-            inventory.save()
-            InventoryTransaction.objects.create(
-                customer_product=item.customer_product,
-                quantity=item.quantity,
-                # 使用枚举类型，避免魔法数字
-                type=InventoryTransactionType.INBOUND,
-                source=InventoryTransactionSource.INBOUND_ORDER,
-                source_foreign_id=order.id,
-                location_id=location.id,
-            )
-
-        order.status = InboundOrderStatus.RECEIVED
-        order.save()
-        create_operation_log(
-            operation_type="INBOUND_RECEIVE",
-            module="INBOUND",
-            object_type="InboundOrder",
-            object_id=order.id,
-            object_code=order.code,
-            description="完成入库收货",
-            operator=request.user if request.user.is_authenticated else None,
-            details={"items_count": items_count, "total_quantity": total_quantity},
-            before_state=before_state,
-            after_state={"status": order.status, "warehouse_id": order.warehouse_id},
-            scope_type="WAREHOUSE",
-            warehouse_ids=[order.warehouse_id],
-        )
-        messages.success(
-            request,
-            f"入库单 {order.code} 已收货成功！",
-        )
-        return redirect("inbound_detail", order_id=order.id)
-    except Exception:
-        logger.exception("Error while receiving inbound order %s", order_id)
-        raise
+    """Legacy stock-mutating receipt endpoint is intentionally retired."""
+    _authorize_business(request, "view_inbound_orders")
+    order = get_object_or_404(InboundOrder.objects.filter(warehouse=request.current_warehouse), id=order_id)
+    messages.warning(request, "?????????Excel ????????????????")
+    return redirect("inbound_detail", order_id=order.id)
 
 
 # List all inbound orders
@@ -236,18 +169,20 @@ def inbound_create(request):
     errors = []
     code = ""
     customer_id = ""
-    item_rows = [{"customer_product": "", "quantity": ""}]
+    item_rows = [{"customer_product": "", "quantity": "", "inventory_properties": InboundItem.InventoryProperty.GOOD}]
 
     if request.method == "POST":
         code = request.POST.get("code", "").strip()
         customer_id = request.POST.get("customer", "")
         product_ids = request.POST.getlist("customer_product")
         quantities = request.POST.getlist("quantity")
-        row_count = max(len(product_ids), len(quantities), 1)
+        properties = request.POST.getlist("inventory_properties")
+        row_count = max(len(product_ids), len(quantities), len(properties), 1)
         item_rows = [
             {
                 "customer_product": product_ids[index] if index < len(product_ids) else "",
                 "quantity": quantities[index] if index < len(quantities) else "",
+                "inventory_properties": properties[index] if index < len(properties) else InboundItem.InventoryProperty.GOOD,
             }
             for index in range(row_count)
         ]
@@ -281,8 +216,13 @@ def inbound_create(request):
                 if product is None:
                     errors.append(f"第 {index} 行商品不属于所选客户。")
                     continue
-                if product.pk in selected_products:
-                    errors.append(f"商品 {product.customer_sku} 重复，请合并到同一行。")
+                inventory_properties = item_rows[index - 1]["inventory_properties"]
+                if inventory_properties not in InboundItem.InventoryProperty.values:
+                    errors.append(f"第 {index} 行库存属性无效，只允许正品或次品。")
+                    continue
+                item_key = (product.pk, inventory_properties)
+                if item_key in selected_products:
+                    errors.append(f"商品 {product.customer_sku} 的库存属性 {inventory_properties} 重复。")
                     continue
                 try:
                     quantity = int(quantity_text)
@@ -292,8 +232,8 @@ def inbound_create(request):
                 if quantity <= 0:
                     errors.append(f"第 {index} 行数量必须大于 0。")
                     continue
-                selected_products.add(product.pk)
-                cleaned_items.append((product, quantity))
+                selected_products.add(item_key)
+                cleaned_items.append((product, quantity, inventory_properties))
         if not cleaned_items:
             errors.append("请至少添加一条有效商品明细。")
 
@@ -304,8 +244,9 @@ def inbound_create(request):
                 warehouse=request.current_warehouse,
             )
             InboundItem.objects.bulk_create([
-                InboundItem(inbound_order=order, customer_product=product, quantity=quantity)
-                for product, quantity in cleaned_items
+                InboundItem(inbound_order=order, customer_product=product, quantity=quantity,
+                            inventory_properties=inventory_properties)
+                for product, quantity, inventory_properties in cleaned_items
             ])
             messages.success(request, f"入库单 {order.code} 已创建，包含 {len(cleaned_items)} 条商品明细。")
             list_url = reverse("inbound_list")
@@ -324,6 +265,7 @@ def inbound_create(request):
             "item_rows": item_rows,
             "errors": errors,
             "current_warehouse": request.current_warehouse,
+            "inventory_property_choices": InboundItem.InventoryProperty.choices,
         },
     )
 
@@ -337,11 +279,17 @@ def inbound_item_create(request, order_id):
     # 保存的逻辑
     if request.method == "POST":
         # 防止已收货的订单再次添加item
-        if order.status == InboundOrderStatus.RECEIVED:
+        if order.status == InboundStatus.SIGNED:
             messages.warning(request, "该入库单已收货，不能再添加新的入库明细。")
             return redirect("inbound_item_create", order_id=order.id)
         customer_product_id = request.POST.get("customer_product")
         quantity = request.POST.get("quantity")
+        inventory_properties = request.POST.get(
+            "inventory_properties", InboundItem.InventoryProperty.GOOD
+        )
+        if inventory_properties not in InboundItem.InventoryProperty.values:
+            messages.warning(request, "库存属性只允许正品或次品。")
+            return redirect("inbound_item_create", order_id=order.id)
         # 验证数量是否为大于 0 的整数
         try:
             quantity = int(quantity)
@@ -361,7 +309,8 @@ def inbound_item_create(request, order_id):
             return redirect("inbound_item_create", order_id=order.id)
         # 防止重复添加同一个产品
         if InboundItem.objects.filter(
-            inbound_order=order, customer_product_id=customer_product_id
+            inbound_order=order, customer_product_id=customer_product_id,
+            inventory_properties=inventory_properties,
         ).exists():
             messages.warning(request, "该产品已存在，请勿重复添加。")
             print("该产品已存在，请勿重复添加。")
@@ -371,6 +320,7 @@ def inbound_item_create(request, order_id):
             inbound_order=order,
             customer_product_id=customer_product_id,
             quantity=quantity,
+            inventory_properties=inventory_properties,
         )
 
         return redirect("inbound_list")
@@ -383,6 +333,7 @@ def inbound_item_create(request, order_id):
         {
             "order": order,
             "customer_products": customer_products,
+            "inventory_property_choices": InboundItem.InventoryProperty.choices,
         },
     )
 
@@ -392,7 +343,8 @@ def inbound_detail(request, order_id):
     order = get_object_or_404(InboundOrder.objects.filter(warehouse=request.current_warehouse), id=order_id)
 
     items = order.items.all()
-    can_receive = (order.status == InboundOrderStatus.DRAFT and has_wms_permission(request.user, "receive_inbound_orders"))
+    can_receive = False
+    can_cancel = order.status in {InboundStatus.DRAFT, InboundStatus.EXPECTED, InboundStatus.RECEIVING} and has_wms_permission(request.user, "edit_inbound_orders")
     return render(
         request,
         "hello/inbound_detail.html",
@@ -400,8 +352,93 @@ def inbound_detail(request, order_id):
             "order": order,
             "items": items,
             "can_receive": can_receive,
+            "can_cancel": can_cancel,
         },
     )
+
+
+def inbound_import(request):
+    from hello.services.wms_permissions import require_wms_permission
+    require_wms_permission(request.user, "create_inbound_orders")
+    token_key, name_key = "inbound_upload_token", "inbound_upload_filename"
+    if request.method == "GET":
+        return render(request, "hello/inbound_import.html", {"max_upload_bytes": MAX_UPLOAD_BYTES})
+    action = request.POST.get("action", "upload")
+    if action == "cancel":
+        discard_staged_upload(request.session.pop(token_key, None))
+        request.session.pop(name_key, None)
+        return redirect("inbound_list")
+    if action == "upload":
+        discard_staged_upload(request.session.pop(token_key, None))
+        request.session.pop(name_key, None)
+        token = None
+        try:
+            upload = request.FILES.get("workbook")
+            if not upload:
+                raise ValidationError("??? .xlsx ???")
+            token, filename = stage_uploaded_file(upload)
+            request.session[token_key], request.session[name_key] = token, filename
+            preview = precheck_inbound_import(staged_upload_path(token, filename), filename, request.user)
+            return render(request, "hello/inbound_import.html", {"preview": preview, "token": token, "max_upload_bytes": MAX_UPLOAD_BYTES})
+        except (ValidationError, InboundImportError) as error:
+            if token:
+                discard_staged_upload(token)
+                request.session.pop(token_key, None)
+                request.session.pop(name_key, None)
+            return render(request, "hello/inbound_import.html", {"upload_error": str(error), "max_upload_bytes": MAX_UPLOAD_BYTES}, status=400)
+        except Exception:
+            logger.exception("Inbound Excel precheck failed")
+            if token:
+                discard_staged_upload(token)
+                request.session.pop(token_key, None)
+                request.session.pop(name_key, None)
+            return render(request, "hello/inbound_import.html", {
+                "upload_error": "预检查失败，未写入单据或明细；请重新上传或联系管理员查看服务日志。",
+                "max_upload_bytes": MAX_UPLOAD_BYTES,
+            }, status=400)
+    token = request.POST.get("token", "")
+    if action == "confirm":
+        if not token or token != request.session.get(token_key):
+            return render(request, "hello/inbound_import.html", {"upload_error": "?????????????????", "max_upload_bytes": MAX_UPLOAD_BYTES}, status=400)
+        filename = request.session.get(name_key, "")
+        try:
+            preview = precheck_inbound_import(staged_upload_path(token, filename), filename, request.user)
+            if preview["error_count"]:
+                return render(request, "hello/inbound_import.html", {"preview": preview, "token": token, "max_upload_bytes": MAX_UPLOAD_BYTES}, status=400)
+            imported_count = confirm_inbound_import(preview, request.user)
+            discard_staged_upload(token)
+            request.session.pop(token_key, None)
+            request.session.pop(name_key, None)
+            return render(request, "hello/inbound_import.html", {"success": True, "imported_count": imported_count, "preview": preview, "max_upload_bytes": MAX_UPLOAD_BYTES})
+        except (ValidationError, InboundImportError) as error:
+            discard_staged_upload(token)
+            request.session.pop(token_key, None)
+            request.session.pop(name_key, None)
+            return render(request, "hello/inbound_import.html", {"upload_error": str(error), "max_upload_bytes": MAX_UPLOAD_BYTES}, status=400)
+        except Exception:
+            logger.exception("Inbound Excel import failed")
+            discard_staged_upload(token)
+            request.session.pop(token_key, None)
+            request.session.pop(name_key, None)
+            return render(request, "hello/inbound_import.html", {"upload_error": "导入失败，整批数据已回滚；请检查数据后重新预检。", "max_upload_bytes": MAX_UPLOAD_BYTES}, status=400)
+    return redirect("inbound_import")
+
+
+@transaction.atomic
+def inbound_cancel(request, order_id):
+    _authorize_business(request, "edit_inbound_orders", write=True)
+    order = get_object_or_404(InboundOrder.objects.select_for_update().filter(warehouse=request.current_warehouse), pk=order_id)
+    if request.method != "POST":
+        return redirect("inbound_detail", order_id=order.pk)
+    if order.status == InboundStatus.CANCELLED:
+        messages.warning(request, "?????????")
+    elif order.status not in {InboundStatus.DRAFT, InboundStatus.EXPECTED, InboundStatus.RECEIVING}:
+        messages.error(request, "???????????????????")
+    else:
+        order.status = InboundStatus.CANCELLED
+        order.save(update_fields=["status", "updated_at", "updated_by"])
+        messages.success(request, "???????")
+    return redirect("inbound_detail", order_id=order.pk)
 
 
 def inventory_list(request):

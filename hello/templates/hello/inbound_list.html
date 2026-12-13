@@ -6,6 +6,7 @@
 
 {% block content %}
 <div class="container-fluid">
+    <div class="d-flex justify-content-end mb-3"><a class="btn btn-primary" href="{% url 'inbound_import' %}">导入 Excel</a></div>
     <div class="card">
         <div class="card-header">
             <h2 class="h5 card-title mb-0">搜索与筛选</h2>
@@ -85,7 +86,7 @@
                             <td><a href="{% url 'inbound_detail' order.id %}">{{ order.code }}</a></td>
                             <td>{{ order.customer.name }}</td>
                             <td>
-                                <span class="badge {% if order.status == 1 %}text-bg-secondary{% elif order.status == 2 %}text-bg-info{% elif order.status == 3 %}text-bg-warning{% elif order.status == 4 %}text-bg-success{% elif order.status == 5 %}text-bg-dark{% elif order.status == 6 %}text-bg-danger{% else %}text-bg-secondary{% endif %}">
+                                <span class="badge {% if order.status == 1 %}text-bg-secondary{% elif order.status == 2 %}text-bg-info{% elif order.status == 3 or order.status == 5 or order.status == 7 %}text-bg-warning{% elif order.status == 4 or order.status == 6 or order.status == 8 %}text-bg-success{% elif order.status == 9 %}text-bg-danger{% else %}text-bg-secondary{% endif %}">
                                     {{ order.get_status_display }}
                                 </span>
                             </td>

@@ -45,18 +45,24 @@
             </div>
             <div class="card-body">
                 <div class="row g-2 text-body-secondary small mb-2 d-none d-md-flex">
-                    <div class="col-md-7">商品</div><div class="col-md-3">数量</div><div class="col-md-2">操作</div>
+                    <div class="col-md-5">商品</div><div class="col-md-2">库存属性</div><div class="col-md-3">数量</div><div class="col-md-2">操作</div>
                 </div>
                 <div id="inbound-item-rows">
                     {% for row in item_rows %}
                     <div class="row g-2 align-items-end mb-2 inbound-item-row">
-                        <div class="col-12 col-md-7">
+                    <div class="col-12 col-md-5">
                             <label class="form-label d-md-none">商品</label>
                             <select class="form-select product-select" name="customer_product" required>
                                 <option value="">请选择商品</option>
                                 {% for product in products %}
                                 <option value="{{ product.id }}" data-customer-id="{{ product.customer_id }}" {% if row.customer_product == product.id|stringformat:"s" %}selected{% endif %}>{{ product.customer.name }} · {{ product.customer_sku }} · {{ product.name }}</option>
                                 {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-6 col-md-2">
+                            <label class="form-label d-md-none">库存属性</label>
+                            <select class="form-select" name="inventory_properties" required>
+                                {% for value, label in inventory_property_choices %}<option value="{{ value }}" {% if row.inventory_properties == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
                             </select>
                         </div>
                         <div class="col-8 col-md-3">
@@ -71,13 +77,19 @@
                 </div>
                 <template id="inbound-item-row-template">
                     <div class="row g-2 align-items-end mb-2 inbound-item-row">
-                        <div class="col-12 col-md-7">
+                        <div class="col-12 col-md-5">
                             <label class="form-label d-md-none">商品</label>
                             <select class="form-select product-select" name="customer_product" required>
                                 <option value="">请选择商品</option>
                                 {% for product in products %}
                                 <option value="{{ product.id }}" data-customer-id="{{ product.customer_id }}">{{ product.customer.name }} · {{ product.customer_sku }} · {{ product.name }}</option>
                                 {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-6 col-md-2">
+                            <label class="form-label d-md-none">库存属性</label>
+                            <select class="form-select" name="inventory_properties" required>
+                                {% for value, label in inventory_property_choices %}<option value="{{ value }}" {% if value == "正品" %}selected{% endif %}>{{ label }}</option>{% endfor %}
                             </select>
                         </div>
                         <div class="col-8 col-md-3">
@@ -87,7 +99,7 @@
                         <div class="col-4 col-md-2"><button class="btn btn-outline-danger w-100 remove-inbound-item" type="button">移除</button></div>
                     </div>
                 </template>
-                <p class="form-text mb-0">一个商品填写一行；同一商品请合并数量。</p>
+                <p class="form-text mb-0">?????????????????????????????</p>
             </div>
         </div>
 

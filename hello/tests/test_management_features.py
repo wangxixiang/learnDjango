@@ -247,7 +247,7 @@ class ManagementFeaturesTests(TestCase):
         grant_wms_access(worker,self.warehouse,"view_inbound_orders")
         old=Warehouse.objects.create(name="Closed",code="OLD-1",warehouse_type="OWNED",country="DE",postal_code="10115",city="Berlin",street_address="Old 1",is_active=False)
         worker.wms_profile.warehouses.add(old)
-        order=InboundOrder.objects.create(code="OLD-IN",warehouse=old,customer=Customer.objects.create(name="Old customer"),status=InboundStatus.RECEIVED)
+        order=InboundOrder.objects.create(code="OLD-IN",warehouse=old,customer=Customer.objects.create(name="Old customer"),status=InboundStatus.SIGNED)
         client=Client(); client.force_login(worker)
         response=client.get(reverse("historical_inbound"),{"warehouse_id":old.pk})
         self.assertEqual(response.status_code,200)
@@ -259,7 +259,7 @@ class ManagementFeaturesTests(TestCase):
         worker=User.objects.create_user(username="no-history",password="ValidPass12345!")
         grant_wms_access(worker,self.warehouse,"view_inbound_orders")
         old=Warehouse.objects.create(name="Private",code="PRIVATE-1",warehouse_type="OWNED",country="DE",postal_code="10115",city="Berlin",street_address="Private 1",is_active=False)
-        order=InboundOrder.objects.create(code="PRIVATE-IN",warehouse=old,customer=Customer.objects.create(name="Private customer"),status=InboundStatus.RECEIVED)
+        order=InboundOrder.objects.create(code="PRIVATE-IN",warehouse=old,customer=Customer.objects.create(name="Private customer"),status=InboundStatus.SIGNED)
         client=Client(); client.force_login(worker)
         self.assertEqual(client.get(reverse("historical_inbound_detail",args=[order.pk])).status_code,404)
 

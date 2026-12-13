@@ -1,0 +1,24 @@
+{% extends "hello/base.html" %}
+{% block title %}导入退货入库单{% endblock %}
+{% block page_title %}导入退货入库单{% endblock %}
+{% block content %}
+<div class="container-fluid">
+  {% if upload_error %}<div class="alert alert-danger">{{ upload_error }}</div>{% endif %}
+  {% if success %}<div class="alert alert-success">导入完成，处理 {{ imported_count }} 行单据数据。导入只同步单据，不执行收货、清点、上架或库存更新。</div><a class="btn btn-primary" href="{% url 'inbound_list' %}">返回入库单</a>
+  {% elif preview %}
+  <div class="card"><div class="card-header"><h2 class="h5 mb-0">预检查结果</h2></div><div class="card-body">
+    <p>文件：{{ preview.filename }}；数据行：{{ preview.row_count }}；错误：{{ preview.error_count }}</p>
+    <dl class="row"><dt class="col-sm-4">新建 / 更新单据</dt><dd class="col-sm-8">{{ preview.new_orders }} / {{ preview.updated_orders }}</dd><dt class="col-sm-4">新增 / 更新明细</dt><dd class="col-sm-8">{{ preview.new_items }} / {{ preview.updated_items }}</dd></dl>
+    {% if preview.errors %}<h3 class="h6 text-danger">错误（存在错误时不能确认）</h3>{% if preview.errors_truncated %}<p class="text-danger">仅显示前 500 条错误；共 {{ preview.error_count }} 条。</p>{% endif %}<ul class="text-danger">{% for error in preview.errors %}<li>{{ error }}</li>{% endfor %}</ul>{% endif %}
+    {% if token and not preview.error_count %}<form method="post" class="d-inline">{% csrf_token %}<input type="hidden" name="action" value="confirm"><input type="hidden" name="token" value="{{ token }}"><button class="btn btn-primary">确认导入</button></form>{% endif %}
+    {% if token %}<form method="post" class="d-inline">{% csrf_token %}<input type="hidden" name="action" value="cancel"><button class="btn btn-outline-secondary">取消并清理暂存文件</button></form>{% endif %}
+    <a class="btn btn-link" href="{% url 'inbound_import' %}">重新选择文件</a>
+  </div></div>
+  {% else %}
+  <div class="card"><div class="card-header"><h2 class="h5 mb-0">选择 Excel 文件</h2></div><div class="card-body">
+    <p>上传退货入库单 .xlsx 文件。预检查会按表头匹配字段，并验证仓库、客户、商品和数量。文件最大 {{ max_upload_bytes|filesizeformat }}。</p>
+    <form method="post" enctype="multipart/form-data">{% csrf_token %}<input type="hidden" name="action" value="upload"><div class="mb-3"><label class="form-label" for="inbound-workbook">Excel 文件</label><input class="form-control" id="inbound-workbook" type="file" name="workbook" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required></div><button class="btn btn-primary">上传并预检查</button> <a class="btn btn-outline-secondary" href="{% url 'inbound_list' %}">返回</a></form>
+  </div></div>
+  {% endif %}
+</div>
+{% endblock %}
