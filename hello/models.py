@@ -650,6 +650,7 @@ class InboundItem(AuditedModel):
     )
 
     quantity = models.PositiveIntegerField()
+    fnsku = models.CharField(max_length=100, blank=True, default="")
     inventory_properties = models.CharField(
         max_length=8,
         choices=InventoryProperty.choices,

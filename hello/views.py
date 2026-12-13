@@ -7,7 +7,7 @@ from django.shortcuts import render, redirect
 from django.utils.timezone import datetime
 from django.http import HttpResponse, request
 from django.db import transaction
-from django.db.models import Count, Sum, OuterRef, Subquery, IntegerField, Q
+from django.db.models import Count, Sum, OuterRef, Subquery, IntegerField, Q, Prefetch
 from django.core.paginator import Paginator
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404
@@ -85,13 +85,20 @@ def inbound_list(request):
     except ValueError:
         parsed_date_to = None
 
+    sort_field = request.GET.get("sort", "created_at")
+    if sort_field not in {"created_at", "signed_at", "counting_at"}:
+        sort_field = "created_at"
+    sort_direction = request.GET.get("direction", "desc")
+    if sort_direction not in {"asc", "desc"}:
+        sort_direction = "desc"
+    order_by = sort_field if sort_direction == "asc" else f"-{sort_field}"
+
     inbound_orders = InboundOrder.objects.filter(warehouse=request.current_warehouse).select_related(
         "customer", "created_by", "created_by__wms_profile"
-    ).annotate(
-        # 好简洁呀，这么简单就加了两个字段，一个是从表的条数，一个是从表某个字段的求和
-        item_count=Count("items"),
-        total_quantity=Sum("items__quantity"),
-    ).order_by("-id")
+    ).prefetch_related(Prefetch(
+        "items",
+        queryset=InboundItem.objects.select_related("customer_product").order_by("pk"),
+    )).order_by(order_by, "-pk")
     if inbound_number:
         inbound_orders = inbound_orders.filter(code__icontains=inbound_number)
     if customer_id:
@@ -113,9 +120,37 @@ def inbound_list(request):
 
     paginator = Paginator(inbound_orders, page_size)
     page_obj = paginator.get_page(request.GET.get("page"))
+    for order in page_obj.object_list:
+        items = list(order.items.all())
+        return_quantities = [item.expected_return_qty for item in items if item.expected_return_qty is not None]
+        order.return_quantity_display = sum(return_quantities) if return_quantities else "—"
+        fnsku_totals = {}
+        for item in items:
+            if not item.fnsku:
+                continue
+            total = fnsku_totals.setdefault(item.fnsku, {"quantity": 0, "has_quantity": False})
+            if item.expected_return_qty is not None:
+                total["quantity"] += item.expected_return_qty
+                total["has_quantity"] = True
+        fnsku_lines = [
+            f"{fnsku} × {values['quantity'] if values['has_quantity'] else '—'}"
+            for fnsku, values in sorted(fnsku_totals.items())
+        ]
+        order.fnsku_count = len(fnsku_lines)
+        order.fnsku_display = fnsku_lines[0] if len(fnsku_lines) == 1 else (f"多个({len(fnsku_lines)})" if fnsku_lines else "—")
+        order.fnsku_tooltip = "\n".join(fnsku_lines)
     query_params = request.GET.copy()
     query_params.pop("page", None)
     query_params["page_size"] = str(page_size)
+    sort_links = {}
+    for field in ("created_at", "signed_at", "counting_at"):
+        params = request.GET.copy()
+        params.pop("page", None)
+        params["sort"] = field
+        params["direction"] = (
+            "asc" if field == sort_field and sort_direction == "desc" else "desc"
+        )
+        sort_links[field] = f"?{params.urlencode()}"
 
     if paginator.num_pages <= 7:
         page_numbers = list(paginator.page_range)
@@ -157,6 +192,9 @@ def inbound_list(request):
             "date_to": date_to if parsed_date_to else "",
             "customers": Customer.objects.all(),
             "status_choices": InboundStatus.choices,
+            "sort_field": sort_field,
+            "sort_direction": sort_direction,
+            "sort_links": sort_links,
         },
     )
 

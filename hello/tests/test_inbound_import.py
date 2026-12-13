@@ -75,9 +75,12 @@ class InboundInventoryPropertyImportTests(TestCase):
         confirm_inbound_import(preview, self.user)
         order = InboundOrder.objects.get(code="IN-PROPERTY-001")
         self.assertSetEqual(set(order.items.values_list("inventory_properties", flat=True)), {"正品", "次品"})
+        self.assertSetEqual(set(order.items.values_list("fnsku", flat=True)), {"FN-PROP"})
         detail = self.client.get(reverse("inbound_detail", args=[order.pk]))
         self.assertContains(detail, "正品")
         self.assertContains(detail, "次品")
+        listing = self.client.get(reverse("inbound_list"))
+        self.assertContains(listing, "FN-PROP × 4")
 
     def test_blank_or_unknown_inventory_property_blocks_import(self):
         for value in ("", "良品"):

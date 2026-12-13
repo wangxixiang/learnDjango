@@ -234,7 +234,8 @@ def precheck_inbound_import(path, filename, user):
             if product:
                 counts["new_items"] += 1
         errors.extend(row_errors)
-        prepared.append({"row": row_no, "code": code, "status": status, "inventory_properties": inventory_properties,
+        prepared.append({"row": row_no, "code": code, "status": status, "fnsku": fnsku,
+                         "inventory_properties": inventory_properties,
                          "warehouse": warehouses[0] if len(warehouses)==1 else None,
                          "customer": customers[0] if len(customers)==1 else None, "product": product,
                          "fields": normalized, "quantities": quantities, "error_count": len(row_errors)})
@@ -291,9 +292,12 @@ def confirm_inbound_import(preview, user):
             item = InboundItem(
                 inbound_order=order,
                 customer_product=product,
+                fnsku=row["fnsku"],
                 inventory_properties=row["inventory_properties"],
                 quantity=0,
             )
+        else:
+            item.fnsku = row["fnsku"]
         for field, value in row["quantities"].items():
             setattr(item, field, value)
         item.save()
