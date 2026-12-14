@@ -776,12 +776,12 @@ def inventory_snapshot_detail(request, snapshot_id):
         rows = rows.filter(source_sku__icontains=sku)
     if fn_sku:
         rows = rows.filter(source_fn_sku__icontains=fn_sku)
-    if stock_property:
-        rows = rows.filter(source_stock_property__icontains=stock_property)
+    if stock_property in {choice[0] for choice in InboundItem.InventoryProperty.choices}:
+        rows = rows.filter(source_stock_property=stock_property)
     if customer_id.isdigit():
         rows = rows.filter(customer_id=customer_id)
     rows = rows.order_by("source_location", "pk")
-    paginator = Paginator(rows, 50)
+    paginator = Paginator(rows, 20)
     page_obj = paginator.get_page(request.GET.get("page"))
     page_range = paginator.get_elided_page_range(page_obj.number, on_each_side=2, on_ends=1)
     filters = request.GET.copy()
@@ -791,6 +791,7 @@ def inventory_snapshot_detail(request, snapshot_id):
         "filter_query": filters.urlencode(), "location_filter": location, "sku_filter": sku,
         "fn_sku_filter": fn_sku, "stock_property_filter": stock_property,
         "customer_filter": customer_id, "customers": customers, "page_range": page_range,
+        "inventory_property_choices": InboundItem.InventoryProperty.choices,
     })
 
 

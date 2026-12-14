@@ -325,7 +325,7 @@ if (new URLSearchParams(location.search).has('wms_tab')) {
     const paginatedCard = pagination && pagination.closest('.card');
     const tableScroll = paginatedCard && paginatedCard.querySelector('.table-responsive');
     const content = paginatedCard && paginatedCard.closest('.container-fluid');
-    if (paginatedCard && tableScroll && content) {
+    if (paginatedCard && tableScroll && content && !paginatedCard.classList.contains('wms-natural-height-pagination')) {
         document.body.classList.add('wms-paginated-page');
         content.classList.add('wms-paginated-content');
         paginatedCard.classList.add('wms-paginated-card');
