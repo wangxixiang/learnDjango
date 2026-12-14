@@ -9,7 +9,7 @@ from django.shortcuts import render, redirect
 from django.utils.timezone import datetime
 from django.http import HttpResponse, request
 from django.db import transaction
-from django.db.models import Count, Sum, Max, OuterRef, Subquery, IntegerField, CharField, Q, Prefetch, F, Value, Case, When
+from django.db.models import Count, Sum, Max, OuterRef, Subquery, IntegerField, BigIntegerField, CharField, Q, Prefetch, F, Value, Case, When
 from django.core.paginator import Paginator
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404
@@ -710,8 +710,10 @@ def _visible_snapshots(request):
 def inventory_snapshot_list(request):
     _authorize_business(request, "view_inventory_wms")
     row_counts = InventorySnapshotRow.objects.filter(snapshot_id=OuterRef("pk")).values("snapshot_id").annotate(total=Count("pk")).values("total")
+    unboxed_totals = InventorySnapshotRow.objects.filter(snapshot_id=OuterRef("pk")).values("snapshot_id").annotate(total=Sum("source_unboxed_inventory")).values("total")
     snapshots = _visible_snapshots(request).annotate(
-        row_count=Subquery(row_counts, output_field=IntegerField())
+        row_count=Subquery(row_counts, output_field=IntegerField()),
+        unboxed_total=Coalesce(Subquery(unboxed_totals, output_field=BigIntegerField()), Value(0), output_field=BigIntegerField()),
     ).order_by("-snapshot_at", "-pk")
     date_from = request.GET.get("date_from", "").strip()
     date_to = request.GET.get("date_to", "").strip()
@@ -742,7 +744,6 @@ def inventory_snapshot_list(request):
         else:
             visible_rows = InventorySnapshotRow.objects.filter(_snapshot_row_scope(request))
             snapshots = snapshots.filter(rows__in=visible_rows).distinct()
-    warehouses = _snapshot_warehouses(request).order_by("code")
     paginator = Paginator(snapshots, 20)
     page_obj = paginator.get_page(request.GET.get("page"))
     filters = request.GET.copy()
@@ -750,7 +751,7 @@ def inventory_snapshot_list(request):
     return render(request, "hello/inventory_snapshot_list.html", {
         "page_obj": page_obj, "paginator": paginator, "filter_query": filters.urlencode(),
         "date_from": date_from, "date_to": date_to, "snapshot_no": snapshot_no,
-        "warehouse_id": warehouse_id, "warehouses": warehouses, "filter_error": filter_error,
+        "filter_error": filter_error,
     })
 
 
