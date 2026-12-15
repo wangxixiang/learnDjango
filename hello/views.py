@@ -1,5 +1,6 @@
 import re
 import logging
+from decimal import Decimal, InvalidOperation
 from datetime import datetime as datetime_class, time as datetime_time, timedelta, timezone as datetime_timezone
 from zoneinfo import ZoneInfo
 
@@ -9,7 +10,7 @@ from django.shortcuts import render, redirect
 from django.utils.timezone import datetime
 from django.http import HttpResponse, request
 from django.db import transaction
-from django.db.models import Count, Sum, Max, OuterRef, Subquery, IntegerField, BigIntegerField, CharField, Q, Prefetch, F, Value, Case, When
+from django.db.models import Count, Sum, Max, OuterRef, Subquery, IntegerField, BigIntegerField, DecimalField, CharField, Q, Prefetch, F, Value, Case, When, ExpressionWrapper
 from django.core.paginator import Paginator
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404
@@ -25,6 +26,11 @@ from hello.snapshot_uploads import (
 )
 from hello.business_security import _authorize_business
 from hello.services.wms_permissions import has_wms_permission
+from hello.services.warehouse_visualization import (
+    VisualizationConfigError,
+    build_snapshot_payload,
+    load_layout_config,
+)
 
 from hello.models import (
     Inventory,
@@ -707,6 +713,46 @@ def _visible_snapshots(request):
     return InventorySnapshot.objects.filter(rows__in=visible_rows).distinct()
 
 
+def warehouse_visualization(request):
+    _authorize_business(request, "view_inventory_wms")
+    warehouse = request.current_warehouse
+    raw_warehouse_match = (
+        Q(source_warehouse__iexact=warehouse.code)
+        | Q(source_warehouse__iexact=warehouse.name)
+        | Q(source_warehouse__iendswith=f"({warehouse.code})")
+    )
+    visible_rows = InventorySnapshotRow.objects.filter(
+        Q(warehouse=warehouse) | (Q(warehouse__isnull=True) & raw_warehouse_match)
+    )
+    snapshots = InventorySnapshot.objects.filter(rows__in=visible_rows).distinct().order_by("-snapshot_at", "-pk")
+    snapshot_choices = list(snapshots.values("pk", "snapshot_no", "snapshot_at"))
+    snapshot = None
+    payload = None
+    selected_id = request.GET.get("snapshot", "").strip()
+    if snapshot_choices:
+        snapshot = get_object_or_404(snapshots, pk=selected_id) if selected_id else snapshots.first()
+
+    config = None
+    layout_error = ""
+    try:
+        config = load_layout_config(warehouse.code)
+        if config is None:
+            layout_error = f"当前仓库 {warehouse.code} 尚未配置静态布局。"
+    except VisualizationConfigError as error:
+        layout_error = str(error)
+
+    if snapshot and config:
+        payload = build_snapshot_payload(snapshot, warehouse, config)
+    return render(request, "hello/warehouse_visualization.html", {
+        "warehouse": warehouse,
+        "snapshots": snapshot_choices,
+        "selected_snapshot": snapshot,
+        "payload": payload,
+        "layout_config": config,
+        "layout_error": layout_error,
+    })
+
+
 def inventory_snapshot_list(request):
     _authorize_business(request, "view_inventory_wms")
     row_counts = InventorySnapshotRow.objects.filter(snapshot_id=OuterRef("pk")).values("snapshot_id").annotate(total=Count("pk")).values("total")
@@ -766,6 +812,9 @@ def inventory_snapshot_detail(request, snapshot_id):
     fn_sku = request.GET.get("fn_sku", "").strip()
     stock_property = request.GET.get("stock_property", "").strip()
     customer_id = request.GET.get("customer", "").strip()
+    unboxed_limit_raw = request.GET.get("unboxed_lt", "").strip()
+    volume_limit_raw = request.GET.get("unboxed_volume_lt", "").strip()
+    filter_error = ""
     customers = InventorySnapshotRow.objects.filter(
         snapshot=snapshot
     ).filter(_snapshot_row_scope(request)).exclude(customer_id=None).values(
@@ -781,8 +830,35 @@ def inventory_snapshot_detail(request, snapshot_id):
         rows = rows.filter(source_stock_property=stock_property)
     if customer_id.isdigit():
         rows = rows.filter(customer_id=customer_id)
+    if unboxed_limit_raw:
+        if not re.fullmatch(r"\d+", unboxed_limit_raw) or int(unboxed_limit_raw) <= 0:
+            filter_error = "未装箱库存数请输入正整数。"
+        else:
+            rows = rows.filter(source_unboxed_inventory__lt=int(unboxed_limit_raw))
+
+    unboxed_volume = ExpressionWrapper(
+        Coalesce(F("customer_product__wms_length"), F("customer_product__oms_length"))
+        * Coalesce(F("customer_product__wms_width"), F("customer_product__oms_width"))
+        * Coalesce(F("customer_product__wms_height"), F("customer_product__oms_height"))
+        * F("source_unboxed_inventory")
+        / Value(Decimal("1000000"), output_field=DecimalField(max_digits=7, decimal_places=0)),
+        output_field=DecimalField(max_digits=60, decimal_places=9),
+    )
+    rows = rows.annotate(unboxed_volume=unboxed_volume)
+    if volume_limit_raw:
+        try:
+            volume_limit = Decimal(volume_limit_raw)
+            if not volume_limit.is_finite() or volume_limit <= 0:
+                raise InvalidOperation
+        except InvalidOperation:
+            filter_error = "未装箱库存体积请输入大于 0 的数字。"
+        else:
+            rows = rows.filter(unboxed_volume__lt=volume_limit)
     rows = rows.order_by("source_location", "pk")
-    paginator = Paginator(rows, 20)
+    per_page_options = (20, 50, 100, 200)
+    per_page_raw = request.GET.get("per_page", "20").strip()
+    per_page = int(per_page_raw) if per_page_raw in {str(option) for option in per_page_options} else 20
+    paginator = Paginator(rows, per_page)
     page_obj = paginator.get_page(request.GET.get("page"))
     page_range = paginator.get_elided_page_range(page_obj.number, on_each_side=2, on_ends=1)
     filters = request.GET.copy()
@@ -793,6 +869,11 @@ def inventory_snapshot_detail(request, snapshot_id):
         "fn_sku_filter": fn_sku, "stock_property_filter": stock_property,
         "customer_filter": customer_id, "customers": customers, "page_range": page_range,
         "inventory_property_choices": InboundItem.InventoryProperty.choices,
+        "unboxed_limit_filter": unboxed_limit_raw,
+        "volume_limit_filter": volume_limit_raw,
+        "per_page": per_page,
+        "per_page_options": per_page_options,
+        "filter_error": filter_error,
     })
 
 

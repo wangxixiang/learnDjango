@@ -1,0 +1,141 @@
+{
+  "schema_version": 1,
+  "warehouse_code": "DEDUS001",
+  "layout_source_note": "Based on the supplied warehouse workbook and layout references; H103 is included between H104 and H102.",
+  "pillar_source_note": "The system board marks four two-column pillars on H107 at columns 1-2, 20-21, 39-40, and 55-56 (40 layer slots total). The workbook top-view and flat-view sheets show conflicting pillar positions; see implementation notes before treating the disputed coordinates as final.",
+  "column_count": 66,
+  "level_count": 5,
+  "geometry": {
+    "left_gutter": 64,
+    "column_width": 16,
+    "rack_height": 28,
+    "row_gap": 7,
+    "aisle_height": 22
+  },
+  "level_order_top_to_bottom": [
+    "L05",
+    "L04",
+    "L03",
+    "L02",
+    "L01"
+  ],
+  "default_unit_volume_m3": "0.001",
+  "yellow_threshold_m3": "0.768",
+  "red_threshold_m3": "1.536",
+  "pillar_slot_count": 40,
+  "racks": [
+    "H101",
+    "H102",
+    "H103",
+    "H104",
+    "H105",
+    "H106",
+    "H107",
+    "H108",
+    "H109",
+    "H110",
+    "H111"
+  ],
+  "plan_rows": [
+    {
+      "type": "rack",
+      "rack": "H111",
+      "pillar_columns": [],
+      "empty_columns": []
+    },
+    {
+      "type": "aisle",
+      "label": "通道"
+    },
+    {
+      "type": "rack",
+      "rack": "H110",
+      "pillar_columns": [],
+      "empty_columns": []
+    },
+    {
+      "type": "rack",
+      "rack": "H109",
+      "pillar_columns": [],
+      "empty_columns": []
+    },
+    {
+      "type": "aisle",
+      "label": "通道"
+    },
+    {
+      "type": "rack",
+      "rack": "H108",
+      "pillar_columns": [],
+      "empty_columns": []
+    },
+    {
+      "type": "rack",
+      "rack": "H107",
+      "pillar_columns": [
+        1,
+        2,
+        20,
+        21,
+        39,
+        40,
+        55,
+        56
+      ],
+      "empty_columns": []
+    },
+    {
+      "type": "aisle",
+      "label": "通道"
+    },
+    {
+      "type": "rack",
+      "rack": "H106",
+      "pillar_columns": [],
+      "empty_columns": []
+    },
+    {
+      "type": "rack",
+      "rack": "H105",
+      "pillar_columns": [],
+      "empty_columns": []
+    },
+    {
+      "type": "aisle",
+      "label": "通道"
+    },
+    {
+      "type": "rack",
+      "rack": "H104",
+      "pillar_columns": [],
+      "empty_columns": []
+    },
+    {
+      "type": "rack",
+      "rack": "H103",
+      "pillar_columns": [],
+      "empty_columns": []
+    },
+    {
+      "type": "aisle",
+      "label": "通道"
+    },
+    {
+      "type": "rack",
+      "rack": "H102",
+      "pillar_columns": [],
+      "empty_columns": []
+    },
+    {
+      "type": "rack",
+      "rack": "H101",
+      "pillar_columns": [],
+      "empty_columns": []
+    },
+    {
+      "type": "aisle",
+      "label": "通道"
+    }
+  ],
+  "unavailable_slots": []
+}

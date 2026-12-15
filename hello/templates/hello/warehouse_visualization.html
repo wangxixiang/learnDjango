@@ -1,0 +1,279 @@
+{% extends "hello/base.html" %}
+{% block title %}仓库可视化{% endblock %}
+{% block content_header %}{% endblock %}
+{% block extra_css %}
+{{ block.super }}
+<style>
+  .warehouse-visualization .filter-row { display: grid; grid-template-columns: minmax(17rem, 2fr) minmax(12rem, 1fr) minmax(17rem, 1.5fr) minmax(12rem, 1fr) auto; gap: .75rem; align-items: end; }
+  .warehouse-visualization .svg-frame { overflow: auto; max-width: 100%; }
+  .warehouse-visualization svg { display: block; max-width: 100%; }
+  .warehouse-visualization .rack-cell { stroke: #8b949e; stroke-width: 1; cursor: pointer; }
+  .warehouse-visualization .rack-label { font-weight: 700; fill: #212529; cursor: pointer; }
+  .warehouse-visualization .level-label { font-size: 14px; }
+  .warehouse-visualization .rack-toggle { fill: #0d6efd; font-size: 15px; font-weight: 700; cursor: pointer; }
+  .warehouse-visualization svg.zoomed { max-width: none; }
+  .warehouse-visualization .slot-label { font-size: 9px; fill: #212529; pointer-events: none; }
+  .warehouse-visualization .column-label { font-size: 8px; fill: #212529; pointer-events: none; }
+  .warehouse-visualization .pillar-label { font-size: 9px; fill: #fff; pointer-events: none; }
+  .warehouse-visualization .aisle-label { fill: #667085; font-size: 12px; font-weight: 600; }
+  .warehouse-visualization .pillar-cell { fill: #6c757d; stroke: #495057; stroke-width: 1; }
+  .warehouse-visualization .unavailable-cell { fill: #adb5bd; stroke: #6c757d; stroke-width: 1; }
+  .warehouse-visualization .selected-cell { stroke: #0d6efd !important; stroke-width: 3 !important; }
+  .warehouse-visualization .filtered-out { opacity: .2; }
+  .warehouse-visualization .legend-swatch { display: inline-block; width: 1rem; height: 1rem; border: 1px solid #adb5bd; vertical-align: middle; margin-right: .25rem; }
+  .warehouse-visualization .viz-section[hidden] { display: none !important; }
+  @media (max-width: 991.98px) { .warehouse-visualization .filter-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 575.98px) { .warehouse-visualization .filter-row { grid-template-columns: 1fr; } }
+</style>
+{% endblock %}
+{% block content %}
+<div class="container-fluid warehouse-visualization" id="warehouse-visualization"
+     data-selected-customer="{{ request.GET.customer|default:'' }}"
+     data-search="{{ request.GET.q|default:''|escape }}"
+     data-status="{{ request.GET.status|default:'' }}"
+     data-rack="{{ request.GET.rack|default:'' }}">
+  <div class="card">
+    <div class="card-body">
+      <form method="get" class="filter-row">
+        {% if request.GET.wms_tab %}<input type="hidden" name="wms_tab" value="1">{% endif %}
+        <input type="hidden" name="rack" id="visualization-rack" value="{{ request.GET.rack|default:'' }}">
+        <div>
+          <label class="form-label" for="visualization-snapshot">库存快照</label>
+          <select class="form-select" id="visualization-snapshot" name="snapshot" onchange="this.form.submit()" {% if not snapshots %}disabled{% endif %}>
+            {% for item in snapshots %}
+            <option value="{{ item.pk }}" {% if selected_snapshot.pk == item.pk %}selected{% endif %}>{{ item.snapshot_no }} · {{ item.snapshot_at|date:"Y-m-d H:i:s" }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div>
+          <label class="form-label" for="visualization-customer">客户</label>
+          <select class="form-select" id="visualization-customer" name="customer" {% if not payload %}disabled{% endif %}>
+            <option value="">全部客户</option>
+          </select>
+        </div>
+        <div>
+          <label class="form-label" for="visualization-search">SKU / FNSKU</label>
+          <input class="form-control" id="visualization-search" name="q" value="{{ request.GET.q|default:'' }}" {% if not payload %}disabled{% endif %} placeholder="输入 SKU 或 FNSKU">
+        </div>
+        <div>
+          <label class="form-label" for="visualization-status">库位状态</label>
+          <select class="form-select" id="visualization-status" name="status" {% if not payload %}disabled{% endif %}>
+            <option value="">全部状态</option>
+            <option value="empty">空库位</option>
+            <option value="normal">正常</option>
+            <option value="warning">接近容量上限</option>
+            <option value="over_capacity">超容量或异常</option>
+            <option value="unavailable">不可用</option>
+          </select>
+        </div>
+        <div><button class="btn btn-primary" type="submit" {% if not snapshots %}disabled{% endif %}>切换快照</button></div>
+      </form>
+    </div>
+  </div>
+
+  {% if layout_error %}<div class="alert alert-warning" role="alert">{{ layout_error }}</div>{% endif %}
+  {% if not snapshots %}<div class="alert alert-info" role="status">当前工作仓库没有可用库存快照，仓库图暂不显示。</div>{% endif %}
+
+  {% if payload and layout_config %}
+  {% if payload.excluded_rows.unmatched_location or payload.excluded_rows.outside_layout or payload.excluded_rows.structural_nonstorage or payload.excluded_rows.missing_location %}
+  <div class="alert alert-warning" role="status">未加入平面图的快照明细：无法唯一关联当前仓库或库位 {{ payload.excluded_rows.unmatched_location }} 条；布局标记为立柱、空白或不可用 {{ payload.excluded_rows.structural_nonstorage }} 条；超出 H101～H111 范围 {{ payload.excluded_rows.outside_layout }} 条；缺少对应 Location 记录 {{ payload.excluded_rows.missing_location }} 条。</div>
+  {% endif %}
+  <div class="card">
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+      <div class="d-flex flex-wrap align-items-center gap-3">
+        <h2 class="h5 mb-0">仓库平面图</h2>
+        <div class="d-flex flex-wrap gap-3 align-items-center py-2">
+          <span><i class="legend-swatch" style="background:#fff"></i>空库位</span>
+          <span><i class="legend-swatch" style="background:#7bd66f"></i>正常</span>
+          <span><i class="legend-swatch" style="background:#ffd45c"></i>接近容量上限</span>
+          <span><i class="legend-swatch" style="background:#ef7777"></i>超容量或异常</span>
+          <span><i class="legend-swatch" style="background:#adb5bd"></i>不可用</span>
+          <span><i class="legend-swatch" style="background:#fff;border:3px solid #0d6efd"></i>当前选择</span>
+        </div>
+      </div>
+      <div class="btn-group btn-group-sm" role="group" aria-label="图形缩放"><button class="btn btn-outline-secondary" type="button" data-zoom="out" aria-label="缩小">−</button><button class="btn btn-outline-secondary" type="button" data-zoom="reset">100%</button><button class="btn btn-outline-secondary" type="button" data-zoom="in" aria-label="放大">＋</button></div>
+    </div>
+    <div class="card-body svg-frame"><svg id="warehouse-plan" role="img" aria-label="仓库平面图"></svg></div>
+  </div>
+
+  <div class="modal fade" id="location-detail-modal" tabindex="-1" aria-labelledby="location-detail-title" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable"><div class="modal-content">
+      <div class="modal-header"><h2 class="modal-title fs-5" id="location-detail-title">库位详情</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button></div>
+      <div class="modal-body" id="location-detail"></div>
+      <div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">关闭</button></div>
+    </div></div>
+  </div>
+  {{ layout_config|json_script:"warehouse-layout-data" }}
+  {{ payload|json_script:"warehouse-snapshot-data" }}
+  {% endif %}
+</div>
+{% endblock %}
+{% block extra_js %}
+{{ block.super }}
+{% if payload and layout_config %}
+<script>
+(() => {
+  const root = document.getElementById('warehouse-visualization');
+  const layout = JSON.parse(document.getElementById('warehouse-layout-data').textContent);
+  const data = JSON.parse(document.getElementById('warehouse-snapshot-data').textContent);
+  const slots = data.slots || {};
+  const plan = document.getElementById('warehouse-plan');
+  let detailModal = null;
+  const customerSelect = document.getElementById('visualization-customer');
+  const searchInput = document.getElementById('visualization-search');
+  const statusSelect = document.getElementById('visualization-status');
+  const NS = 'http://www.w3.org/2000/svg';
+  const geometry = layout.geometry;
+  const cellW = geometry.column_width, cellH = geometry.rack_height, left = geometry.left_gutter, rowGap = geometry.row_gap;
+  const fills = {empty:'#ffffff', normal:'#7bd66f', warning:'#ffd45c', over_capacity:'#ef7777', unavailable:'#adb5bd', pillar:'#6c757d'};
+  const labels = {empty:'空库位', normal:'正常', warning:'接近容量上限', over_capacity:'超容量或异常', unavailable:'不可用'};
+  const priority = {empty:0, normal:1, warning:2, over_capacity:3};
+  const expandedRacks = new Set();
+  let selectedLocation = null, zoom = 1;
+
+  (data.customers || []).forEach(([id, name]) => {
+    const option = document.createElement('option'); option.value = id; option.textContent = name;
+    customerSelect.append(option);
+  });
+  customerSelect.value = root.dataset.selectedCustomer || '';
+  statusSelect.value = root.dataset.status || '';
+
+  function svgEl(tag, attrs={}, text='') {
+    const el = document.createElementNS(NS, tag);
+    Object.entries(attrs).forEach(([key, value]) => el.setAttribute(key, value));
+    if (text) el.textContent = text;
+    return el;
+  }
+  function activeFilters() {
+    return {customer: customerSelect.value, search: searchInput.value.trim().toLocaleLowerCase(), status: statusSelect.value};
+  }
+  function slotMatches(slot, filters) {
+    if (!slot) return false;
+    const itemMatch = (!filters.customer && !filters.search) || slot.items.some(item =>
+      (!filters.customer || item.customer_key === filters.customer) &&
+      (!filters.search || `${item.sku} ${item.fnsku}`.toLocaleLowerCase().includes(filters.search))
+    );
+    const statusMatch = !filters.status || slot.status === filters.status;
+    return itemMatch && statusMatch;
+  }
+  function columnState(rack, column) {
+    const columnSlots = [];
+    for (let level=1; level<=5; level++) {
+      const slot = slots[`${rack}-${String(column).padStart(2,'0')}-L${String(level).padStart(2,'0')}`];
+      if (slot) columnSlots.push(slot);
+    }
+    if (!columnSlots.length) return null;
+    if (columnSlots.every(slot => slot.status === 'unavailable')) return 'unavailable';
+    return columnSlots.reduce((best, slot) => {
+      if (slot.status === 'unavailable') return best;
+      return priority[slot.status] > priority[best] ? slot.status : best;
+    }, 'empty');
+  }
+  function filteredClass(slot, filters) {
+    return (filters.customer || filters.search || filters.status) && !slotMatches(slot, filters) ? ' filtered-out' : '';
+  }
+  function applyZoom() {
+    plan.classList.toggle('zoomed',zoom!==1);
+    plan.style.width=`${Number(plan.getAttribute('width'))*zoom}px`;
+    plan.style.height=`${Number(plan.getAttribute('height'))*zoom}px`;
+    plan.style.maxWidth='none';
+    document.querySelector('[data-zoom="reset"]').textContent=`${Math.round(zoom*100)}%`;
+  }
+  function renderPlan() {
+    const filters = activeFilters();
+    const width = left + 66*cellW + 4;
+    const levelOrder = layout.level_order_top_to_bottom || ['L05','L04','L03','L02','L01'];
+    const totalHeight = layout.plan_rows.reduce((sum,row) => sum + (row.type === 'rack' ? cellH + rowGap + (expandedRacks.has(row.rack) ? levelOrder.length * cellH + rowGap : 0) : geometry.aisle_height), 12) + 10;
+    plan.setAttribute('viewBox', `0 0 ${width} ${totalHeight}`);
+    plan.setAttribute('width', width); plan.setAttribute('height', totalHeight); plan.replaceChildren();
+    let y = 8;
+    layout.plan_rows.forEach(row => {
+      if (row.type === 'aisle') {
+        plan.append(svgEl('rect',{x:0,y,width,height:geometry.aisle_height-4,fill:'#f1f3f5'}));
+        plan.append(svgEl('text',{x:width/2,y:y+geometry.aisle_height/2+4,'text-anchor':'middle',class:'aisle-label'},row.label || '通道'));
+        y += geometry.aisle_height; return;
+      }
+      if (row.type === 'empty') {
+        plan.append(svgEl('rect',{x:0,y,width,height:geometry.aisle_height-4,fill:'#fff',stroke:'#dee2e6','stroke-dasharray':'4 3'}));
+        plan.append(svgEl('text',{x:width/2,y:y+geometry.aisle_height/2+4,'text-anchor':'middle',class:'aisle-label'},row.label || '特殊空白区域'));
+        y += geometry.aisle_height; return;
+      }
+      const rack = row.rack;
+      const label = svgEl('text',{x:4,y:y+18,class:'rack-label'},rack);
+      plan.append(label);
+      plan.append(svgEl('text',{x:47,y:y+18,class:'rack-toggle','data-toggle-rack':rack,role:'button',tabindex:'0','aria-label':`${expandedRacks.has(rack)?'收起':'展开'} ${rack}`},expandedRacks.has(rack)?'−':'+'));
+      const pillars = new Set(row.pillar_columns || []), emptyColumns = new Set(row.empty_columns || []);
+      for (let col=1; col<=66; col++) {
+        const x = left+(col-1)*cellW;
+        if (pillars.has(col)) {
+          const pillar=svgEl('rect',{x,y,width:cellW-1,height:cellH-2,class:'pillar-cell'});
+          pillar.append(svgEl('title',{},`${rack}-${String(col).padStart(2,'0')} 立柱`)); plan.append(pillar);
+          plan.append(svgEl('text',{x:x+2,y:y+17,class:'pillar-label'},'柱'));
+          continue;
+        }
+        if (emptyColumns.has(col)) continue;
+        const state = columnState(rack,col);
+        if (!state) continue;
+        const representative = Array.from({length:5},(_,i)=>slots[`${rack}-${String(col).padStart(2,'0')}-L${String(i+1).padStart(2,'0')}`]).filter(Boolean);
+        const selected = selectedLocation && selectedLocation.startsWith(`${rack}-${String(col).padStart(2,'0')}-`);
+        const hasFilter = filters.customer || filters.search || filters.status;
+        const rect = svgEl('rect',{x,y,width:cellW-1,height:cellH-2,fill:fills[state],class:`rack-cell${selected?' selected-cell':''}${hasFilter&&!representative.some(slot=>slotMatches(slot,filters))?' filtered-out':''}`});
+        rect.append(svgEl('title',{},`${rack}-${String(col).padStart(2,'0')} · ${labels[state]} · 未装箱库存 ${representative.reduce((n,s)=>n+s.total_quantity,0)} · SKU ${representative.reduce((n,s)=>n+s.sku_count,0)} · 占用体积 ${representative.reduce((n,s)=>n+s.occupied_volume,0).toFixed(3)} m³`));
+        plan.append(rect);
+        plan.append(svgEl('text',{x:x+1,y:y+17,class:'column-label'},String(col).padStart(2,'0')));
+      }
+      y += cellH+rowGap;
+      if (expandedRacks.has(rack)) {
+        for (const levelName of levelOrder) {
+          const level=Number(levelName.slice(1));
+          plan.append(svgEl('text',{x:8,y:y+17,class:'rack-label level-label'},levelName));
+          for(let col=1;col<=66;col++) {
+            const x=left+(col-1)*cellW;
+            if(pillars.has(col)) { if(levelName===levelOrder[0]) plan.append(svgEl('rect',{x,y,width:cellW-1,height:levelOrder.length*cellH-2,class:'pillar-cell'})); continue; }
+            const code=`${rack}-${String(col).padStart(2,'0')}-L${String(level).padStart(2,'0')}`;
+            const slot=slots[code]; if(!slot) continue;
+            const rect=svgEl('rect',{x,y,width:cellW-1,height:cellH-2,fill:fills[slot.status],class:`rack-cell${selectedLocation===code?' selected-cell':''}${filteredClass(slot,filters)}`,'data-location':code});
+            rect.append(svgEl('title',{},`${code} · ${labels[slot.status]} · 未装箱库存 ${slot.total_quantity} · SKU ${slot.sku_count} · 占用体积 ${slot.occupied_volume.toFixed(3)} m³`)); plan.append(rect);
+            plan.append(svgEl('text',{x:x+(cellW-1)/2,y:y+17,class:'column-label','text-anchor':'middle'},String(level)));
+          }
+          y+=cellH;
+        }
+        y+=rowGap;
+      }
+    });
+    applyZoom();
+  }
+  function renderDetail(code) {
+    const slot=slots[code]; if(!slot) return;
+    detailModal = detailModal || bootstrap.Modal.getOrCreateInstance(document.getElementById('location-detail-modal'));
+    selectedLocation=code;
+    document.getElementById('location-detail-title').textContent=`库位详情：${code}`;
+    const body=document.getElementById('location-detail');
+    const metrics=document.createElement('div'); metrics.className='row g-3 mb-3';
+    const values=[['当前库存快照',data.snapshot.snapshot_no],['库位状态',labels[slot.status]],['SKU 种类',slot.sku_count],['库存总件数',slot.total_quantity],['总占用体积',`${slot.occupied_volume.toFixed(3)} m³`],['黄色预警阈值',`${data.thresholds.yellow_m3} m³`],['红色预警阈值',`${data.thresholds.red_m3} m³`],['默认体积 SKU 数量',slot.default_volume_sku_count]];
+    values.forEach(([label,value])=>{const col=document.createElement('div');col.className='col-6 col-lg-3';col.innerHTML=`<div class="small text-body-secondary"></div><strong></strong>`;col.querySelector('.small').textContent=label;col.querySelector('strong').textContent=value;metrics.append(col);});
+    body.replaceChildren(metrics);
+    if(!slot.items.length){const empty=document.createElement('p');empty.className='text-body-secondary mb-0';empty.textContent=slot.status==='unavailable'?'该库位不可用。':'当前快照中没有未装箱库存。';body.append(empty);}
+    else {
+      const wrap=document.createElement('div');wrap.className='table-responsive';
+      const table=document.createElement('table');table.className='table table-sm table-striped align-middle mb-0';
+      table.innerHTML='<thead><tr><th>SKU</th><th>产品名称</th><th>客户</th><th class="text-end">长 (cm)</th><th class="text-end">宽 (cm)</th><th class="text-end">高 (cm)</th><th class="text-end">单件体积 (m³)</th><th class="text-end">未装箱库存</th><th class="text-end">占用体积 (m³)</th><th>体积来源</th></tr></thead><tbody></tbody>';
+      const tbody=table.querySelector('tbody');
+      slot.items.forEach(item=>{const tr=document.createElement('tr');const cells=[item.sku,item.product_name,item.customer,item.length_cm??'—',item.width_cm??'—',item.height_cm??'—',item.unit_volume.toFixed(3),item.quantity,item.occupied_volume.toFixed(3),item.uses_default_volume?'使用默认体积':'实际尺寸'];cells.forEach((value,i)=>{const td=document.createElement('td');td.textContent=value;if(i>=3&&i<=8)td.className='text-end';tr.append(td);});tbody.append(tr);});
+      wrap.append(table);body.append(wrap);
+    }
+    renderPlan(); detailModal.show();
+  }
+  plan.addEventListener('click',event=>{const toggle=event.target.closest('[data-toggle-rack]');if(toggle){event.stopPropagation();const rack=toggle.dataset.toggleRack;expandedRacks.has(rack)?expandedRacks.delete(rack):expandedRacks.add(rack);renderPlan();return;}const target=event.target.closest('[data-location]');if(!target)return;const code=target.dataset.location;if(!code||!slots[code])return;renderDetail(code);});
+  plan.addEventListener('keydown',event=>{if((event.key==='Enter'||event.key===' ')&&event.target.matches('[data-toggle-rack]')){event.preventDefault();event.target.dispatchEvent(new MouseEvent('click',{bubbles:true}));}});
+  document.querySelectorAll('[data-zoom]').forEach(button=>button.addEventListener('click',()=>{zoom=button.dataset.zoom==='in'?Math.min(2,zoom+.2):button.dataset.zoom==='out'?Math.max(.6,zoom-.2):1;applyZoom();}));
+  [customerSelect,statusSelect].forEach(input=>input.addEventListener('change',renderPlan));
+  searchInput.addEventListener('input',renderPlan);
+  renderPlan();
+  const initialRack = root.dataset.rack;
+  if (initialRack && layout.plan_rows.some(row=>row.type==='rack'&&row.rack===initialRack)) expandedRacks.add(initialRack);
+  renderPlan();
+})();
+</script>
+{% endif %}
+{% endblock %}
