@@ -8,7 +8,7 @@
   "geometry": {
     "left_gutter": 64,
     "column_width": 16,
-    "rack_height": 28,
+    "rack_height": 16,
     "row_gap": 7,
     "aisle_height": 22
   },

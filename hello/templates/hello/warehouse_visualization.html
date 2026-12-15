@@ -199,16 +199,16 @@
         y += geometry.aisle_height; return;
       }
       const rack = row.rack;
-      const label = svgEl('text',{x:4,y:y+18,class:'rack-label'},rack);
+      const label = svgEl('text',{x:4,y:y+13,class:'rack-label'},rack);
       plan.append(label);
-      plan.append(svgEl('text',{x:47,y:y+18,class:'rack-toggle','data-toggle-rack':rack,role:'button',tabindex:'0','aria-label':`${expandedRacks.has(rack)?'收起':'展开'} ${rack}`},expandedRacks.has(rack)?'−':'+'));
+      plan.append(svgEl('text',{x:47,y:y+13,class:'rack-toggle','data-toggle-rack':rack,role:'button',tabindex:'0','aria-label':`${expandedRacks.has(rack)?'收起':'展开'} ${rack}`},expandedRacks.has(rack)?'−':'+'));
       const pillars = new Set(row.pillar_columns || []), emptyColumns = new Set(row.empty_columns || []);
       for (let col=1; col<=66; col++) {
         const x = left+(col-1)*cellW;
         if (pillars.has(col)) {
-          const pillar=svgEl('rect',{x,y,width:cellW-1,height:cellH-2,class:'pillar-cell'});
+          const pillar=svgEl('rect',{x,y,width:cellW-1,height:cellH-1,class:'pillar-cell'});
           pillar.append(svgEl('title',{},`${rack}-${String(col).padStart(2,'0')} 立柱`)); plan.append(pillar);
-          plan.append(svgEl('text',{x:x+2,y:y+17,class:'pillar-label'},'柱'));
+          plan.append(svgEl('text',{x:x+2,y:y+12,class:'pillar-label'},'柱'));
           continue;
         }
         if (emptyColumns.has(col)) continue;
@@ -217,24 +217,24 @@
         const representative = Array.from({length:5},(_,i)=>slots[`${rack}-${String(col).padStart(2,'0')}-L${String(i+1).padStart(2,'0')}`]).filter(Boolean);
         const selected = selectedLocation && selectedLocation.startsWith(`${rack}-${String(col).padStart(2,'0')}-`);
         const hasFilter = filters.customer || filters.search || filters.status;
-        const rect = svgEl('rect',{x,y,width:cellW-1,height:cellH-2,fill:fills[state],class:`rack-cell${selected?' selected-cell':''}${hasFilter&&!representative.some(slot=>slotMatches(slot,filters))?' filtered-out':''}`});
+        const rect = svgEl('rect',{x,y,width:cellW-1,height:cellH-1,fill:fills[state],class:`rack-cell${selected?' selected-cell':''}${hasFilter&&!representative.some(slot=>slotMatches(slot,filters))?' filtered-out':''}`});
         rect.append(svgEl('title',{},`${rack}-${String(col).padStart(2,'0')} · ${labels[state]} · 未装箱库存 ${representative.reduce((n,s)=>n+s.total_quantity,0)} · SKU ${representative.reduce((n,s)=>n+s.sku_count,0)} · 占用体积 ${representative.reduce((n,s)=>n+s.occupied_volume,0).toFixed(3)} m³`));
         plan.append(rect);
-        plan.append(svgEl('text',{x:x+1,y:y+17,class:'column-label'},String(col).padStart(2,'0')));
+        plan.append(svgEl('text',{x:x+1,y:y+11,class:'column-label'},String(col).padStart(2,'0')));
       }
       y += cellH+rowGap;
       if (expandedRacks.has(rack)) {
         for (const levelName of levelOrder) {
           const level=Number(levelName.slice(1));
-          plan.append(svgEl('text',{x:8,y:y+17,class:'rack-label level-label'},levelName));
+          plan.append(svgEl('text',{x:left-4,y:y+13,'text-anchor':'end',class:'rack-label level-label'},levelName));
           for(let col=1;col<=66;col++) {
             const x=left+(col-1)*cellW;
-            if(pillars.has(col)) { if(levelName===levelOrder[0]) plan.append(svgEl('rect',{x,y,width:cellW-1,height:levelOrder.length*cellH-2,class:'pillar-cell'})); continue; }
+            if(pillars.has(col)) { if(levelName===levelOrder[0]) plan.append(svgEl('rect',{x,y,width:cellW-1,height:levelOrder.length*cellH-1,class:'pillar-cell'})); continue; }
             const code=`${rack}-${String(col).padStart(2,'0')}-L${String(level).padStart(2,'0')}`;
             const slot=slots[code]; if(!slot) continue;
-            const rect=svgEl('rect',{x,y,width:cellW-1,height:cellH-2,fill:fills[slot.status],class:`rack-cell${selectedLocation===code?' selected-cell':''}${filteredClass(slot,filters)}`,'data-location':code});
+            const rect=svgEl('rect',{x,y,width:cellW-1,height:cellH-1,fill:fills[slot.status],class:`rack-cell${selectedLocation===code?' selected-cell':''}${filteredClass(slot,filters)}`,'data-location':code});
             rect.append(svgEl('title',{},`${code} · ${labels[slot.status]} · 未装箱库存 ${slot.total_quantity} · SKU ${slot.sku_count} · 占用体积 ${slot.occupied_volume.toFixed(3)} m³`)); plan.append(rect);
-            plan.append(svgEl('text',{x:x+(cellW-1)/2,y:y+17,class:'column-label','text-anchor':'middle'},String(level)));
+            plan.append(svgEl('text',{x:x+(cellW-1)/2,y:y+11,class:'column-label','text-anchor':'middle'},String(level)));
           }
           y+=cellH;
         }
