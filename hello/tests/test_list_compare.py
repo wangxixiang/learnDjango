@@ -18,6 +18,7 @@ class ListComparePageTests(TestCase):
         response = self.client.get(url, {"wms_tab": 1})
         self.assertContains(response, "<h1 class=\"h4 mb-0\">列表比对</h1>", html=True)
         self.assertContains(response, "wms-tab-page")
+        self.assertContains(response, 'class="app-content-header visually-hidden"')
         self.assertContains(response, "<textarea", count=5)
         self.assertContains(response, "readonly", count=3)
         self.assertContains(response, "/static/hello/list_compare.js")
