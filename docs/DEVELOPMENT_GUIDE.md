@@ -1,4 +1,4 @@
-# WMS 项目多人开发协作指南
+# 海外仓数据分析可视化项目多人开发协作指南
 
 本文面向项目负责人和新加入的开发者，约定本仓库的分支、评审、测试和高风险变更协作方式。
 
@@ -6,11 +6,11 @@
 
 ## 1. 项目现状与协作边界
 
-项目是海外仓 WMS，当前代码主要实现系统管理、用户/角色/权限、仓库授权与工作仓库、入库以及库存查询和审计。出库、库存调整/移库/盘点/冻结、PDA 尚不是可用业务流程；不要在 PR、测试计划或开发说明中将它们写成已完成。
+本项目分析从领星人工导出的商品、入库和库存数据。开发重点是导入质量、指标口径、仓库可视化和可解释的入库、上架库位及移库建议。保留现有 WMS 权限标识与历史迁移。
 
 项目技术环境为 Python 3.12.10、Django 6.1.2 和 SQLite。运行依赖由根目录 `requirements.txt` 固定。SQLite 文件默认在项目根目录 `db.sqlite3`，该文件被 `.gitignore` 忽略。每位开发者必须在自己的工作区维护自己的本地数据库；数据库不是团队共享数据交换方式。
 
-开始工作前先读 [README.md](../README.md)、[PROJECT_STATUS.md](PROJECT_STATUS.md) 和 [ROADMAP.md](ROADMAP.md)。当前路线图没有批准的 M3 范围；候选方向应先由负责人确认。
+开始工作前先读 [README.md](../README.md)、[PROJECT_STATUS.md](PROJECT_STATUS.md) 和 [ROADMAP.md](ROADMAP.md)。按[架构说明](WMS_ARCHITECTURE.md)核对指标。变更需说明来源字段、时间范围、单位和重复导入行为。使用脱敏样例测试跨仓隔离、缺失映射和异常值，不提交领星原始文件。
 
 ## 2. Windows 开发环境
 
@@ -69,7 +69,7 @@ python manage.py runserver
 deactivate
 ```
 
-若要进入 WMS 管理功能，本地数据库还需要依照 [M2 操作说明](M2_OPERATIONS.md) 初始化唯一 Super Admin；普通 `createsuperuser` 已被项目禁用。不要在不了解现有本地库状态时执行初始化命令。
+若要进入平台管理功能，本地数据库还需要依照 [M2 操作说明](M2_OPERATIONS.md) 初始化唯一 Super Admin；普通 `createsuperuser` 已被项目禁用。不要在不了解现有本地库状态时执行初始化命令。
 
 ## 3. Git 分支管理
 

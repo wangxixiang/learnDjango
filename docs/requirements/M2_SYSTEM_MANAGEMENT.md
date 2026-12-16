@@ -1,3 +1,5 @@
+> M2 历史资料 · 保留原阶段的 WMS 术语和实施范围。分析平台继续沿用权限、仓库隔离与审计机制。当前进度见[项目状态](../PROJECT_STATUS.md)，后续方向见[路线图](../ROADMAP.md)。
+
 # M2 系统管理模块需求文档
 
 **文档名称：** M2 System Management Requirements  

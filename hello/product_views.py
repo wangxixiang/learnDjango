@@ -19,11 +19,44 @@ def product_list(request):
     if sku: products = products.filter(customer_sku__icontains=sku)
     if fnsku: products = products.filter(fnskus__fnsku__icontains=fnsku).distinct()
     if customer_id.isdecimal(): products = products.filter(customer_id=int(customer_id))
-    page_obj = Paginator(products, 20).get_page(request.GET.get("page"))
+    page_size_choices = (20, 50, 100, 200)
+    try:
+        page_size = int(request.GET.get("page_size", 20))
+    except (TypeError, ValueError):
+        page_size = 20
+    if page_size not in page_size_choices:
+        page_size = 20
+
+    paginator = Paginator(products, page_size)
+    page_obj = paginator.get_page(request.GET.get("page"))
     query = request.GET.copy(); query.pop("page", None)
+    query["page_size"] = str(page_size)
+    if paginator.num_pages <= 7:
+        page_numbers = list(paginator.page_range)
+    else:
+        visible_pages = {1, paginator.num_pages}
+        visible_pages.update(
+            range(
+                max(1, page_obj.number - 2),
+                min(paginator.num_pages, page_obj.number + 2) + 1,
+            )
+        )
+        page_numbers = []
+        previous_page = None
+        for page_number in sorted(visible_pages):
+            if previous_page is not None:
+                gap = page_number - previous_page - 1
+                if gap == 1:
+                    page_numbers.append(previous_page + 1)
+                elif gap > 1:
+                    page_numbers.append("ellipsis")
+            page_numbers.append(page_number)
+            previous_page = page_number
     return render(request, "hello/customer_product_list.html", {
-        "page_obj": page_obj, "customers": Customer.objects.order_by("name"), "sku": sku,
-        "fnsku": fnsku, "customer_id": customer_id, "filter_query": query.urlencode(),
+        "page_obj": page_obj, "paginator": paginator, "page_numbers": page_numbers,
+        "page_size": page_size, "page_size_choices": page_size_choices,
+        "customers": Customer.objects.order_by("name"), "sku": sku, "fnsku": fnsku,
+        "customer_id": customer_id, "filter_query": query.urlencode(),
         "can_manage": _has_manage_permission(request.user),
     })
 

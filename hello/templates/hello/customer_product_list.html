@@ -5,19 +5,21 @@
 {% block extra_css %}
 {{ block.super }}
 <style>
-  .customer-product-table-scroll { max-height: calc(100vh - 19rem); overflow-y: auto; }
+  .customer-product-table-scroll.has-more-than-ten { max-height: 440px; overflow-y: scroll; }
+  body.wms-tab-page .customer-product-table-scroll.has-more-than-ten { flex: 0 0 auto; max-height: 440px; overflow-y: scroll; }
 </style>
 {% endblock %}
 {% block content %}
 <div class="container-fluid py-3">
   <div class="card mb-3"><div class="card-body"><form method="get" class="row g-3 align-items-end">
+    {% if request.GET.wms_tab %}<input type="hidden" name="wms_tab" value="1">{% endif %}<input type="hidden" name="page_size" value="{{ page_size }}">
     <div class="col-12 col-md-2"><label class="form-label" for="sku">SKU</label><input class="form-control" id="sku" name="sku" value="{{ sku }}"></div>
     <div class="col-12 col-md-2"><label class="form-label" for="fnsku">FNSKU</label><input class="form-control" id="fnsku" name="fnsku" value="{{ fnsku }}"></div>
     <div class="col-12 col-md-3"><label class="form-label" for="customer">客户</label><select class="form-select" id="customer" name="customer"><option value="">全部客户</option>{% for customer in customers %}<option value="{{ customer.pk }}" {% if customer.pk|stringformat:"s" == customer_id %}selected{% endif %}>{{ customer.code|default:customer.name }} — {{ customer.name }}</option>{% endfor %}</select></div>
     <div class="col-12 col-md-5 d-flex gap-2 justify-content-md-end"><button class="btn btn-primary" type="submit">搜索</button><a class="btn btn-outline-secondary" data-wms-product-list-link href="{% url 'customer_product_list' %}">重置</a>{% if can_manage %}<a class="btn btn-primary" href="{% url 'customer_product_import' %}"><i class="bi bi-upload me-1"></i>导入产品</a>{% endif %}</div>
   </form></div></div>
   <div class="card"><div class="card-header d-flex justify-content-between align-items-center"><h2 class="h5 mb-0">商品列表</h2><a class="btn btn-sm btn-outline-secondary" data-wms-product-list-link href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page={{ page_obj.number }}" title="刷新" aria-label="刷新"><i class="bi bi-arrow-clockwise"></i></a></div>
-  <div class="table-responsive customer-product-table-scroll"><table class="table table-striped table-hover align-middle mb-0"><thead><tr><th>SKU</th><th>商品名称</th><th>FNSKU</th><th>客户</th><th>OMS 尺寸</th><th>WMS 尺寸</th><th>OMS 重量</th><th>WMS 重量</th><th>危险品类型</th><th>最后修改时间</th><th>完整信息</th></tr></thead><tbody>
+  <div class="table-responsive customer-product-table-scroll{% if page_obj.object_list|length > 10 %} has-more-than-ten{% endif %}"><table class="table table-striped table-hover align-middle mb-0"><thead><tr><th>SKU</th><th>商品名称</th><th>FNSKU</th><th>客户</th><th>OMS 尺寸</th><th>WMS 尺寸</th><th>OMS 重量</th><th>WMS 重量</th><th>危险品类型</th><th>最后修改时间</th><th>完整信息</th></tr></thead><tbody>
   {% for item in page_obj %}<tr><td>{{ item.customer_sku }}</td><td>{{ item.name }}</td><td>{% for f in item.fnskus.all %}<span class="badge text-bg-light border me-1">{{ f.fnsku }}</span>{% empty %}-{% endfor %}</td><td>{{ item.customer.name }}</td>
   <td>{% if item.oms_length is None and item.oms_width is None and item.oms_height is None %}-{% else %}{{ item.oms_length|trim_decimal }} × {{ item.oms_width|trim_decimal }} × {{ item.oms_height|trim_decimal }} cm{% endif %}</td>
   <td>{% if item.wms_length is None and item.wms_width is None and item.wms_height is None %}-{% else %}{{ item.wms_length|trim_decimal }} × {{ item.wms_width|trim_decimal }} × {{ item.wms_height|trim_decimal }} cm{% endif %}</td>
@@ -25,7 +27,39 @@
   <td><details><summary>查看</summary><div class="small mt-2"><div>EAN/UPC：{{ item.product_barcode|default:"-" }}</div><div>申报中文名：{{ item.declared_name_zh|default:"-" }}</div><div>申报英文名：{{ item.declared_name_en|default:"-" }}</div><div>海关编码：{{ item.hscode|default:"-" }}</div><div>申报价格：{{ item.declared_price|default_if_none:"-" }} {{ item.currency }}</div><div>原产地：{{ item.country_code_of_origin|default:"-" }}</div></div></details></td></tr>
   {% empty %}<tr><td colspan="11" class="text-center text-secondary py-4">没有找到商品</td></tr>{% endfor %}
   </tbody></table></div>
-  <div class="card-footer d-flex justify-content-between align-items-center"><span>共 {{ page_obj.paginator.count }} 条，第 {{ page_obj.number }} / {{ page_obj.paginator.num_pages }} 页</span><nav aria-label="商品分页"><ul class="pagination pagination-sm mb-0">{% if page_obj.has_previous %}<li class="page-item"><a class="page-link" data-wms-product-list-link href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page={{ page_obj.previous_page_number }}">上一页</a></li>{% endif %}{% if page_obj.has_next %}<li class="page-item"><a class="page-link" data-wms-product-list-link href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page={{ page_obj.next_page_number }}">下一页</a></li>{% endif %}</ul></nav></div>
+  <div class="card-footer d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3">
+    <div class="d-flex flex-wrap align-items-center gap-3">
+      <span>共 {{ paginator.count }} 条，第 {{ page_obj.number }} / {{ paginator.num_pages }} 页</span>
+      <form method="get" class="d-flex align-items-center gap-2 mb-0">
+        {% for key, value in request.GET.items %}{% if key != "page" and key != "page_size" %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endif %}{% endfor %}
+        <label class="form-label mb-0 text-nowrap" for="product-page-size">每页显示</label>
+        <select class="form-select form-select-sm w-auto" id="product-page-size" name="page_size" onchange="this.form.submit()">
+          {% for option in page_size_choices %}<option value="{{ option }}" {% if option == page_size %}selected{% endif %}>{{ option }} 条</option>{% endfor %}
+        </select>
+      </form>
+    </div>
+    {% if paginator.num_pages > 1 %}
+    <nav aria-label="商品分页"><ul class="pagination pagination-sm flex-wrap mb-0">
+      {% if page_obj.has_previous %}
+      <li class="page-item"><a class="page-link" data-wms-product-list-link href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page=1">首页</a></li>
+      <li class="page-item"><a class="page-link" data-wms-product-list-link href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page={{ page_obj.previous_page_number }}">上一页</a></li>
+      {% endif %}
+      {% for page_number in page_numbers %}
+        {% if page_number == "ellipsis" %}
+        <li class="page-item disabled"><span class="page-link" aria-hidden="true">…</span></li>
+        {% elif page_number == page_obj.number %}
+        <li class="page-item active"><span class="page-link" aria-current="page">{{ page_number }}</span></li>
+        {% else %}
+        <li class="page-item"><a class="page-link" data-wms-product-list-link href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page={{ page_number }}">{{ page_number }}</a></li>
+        {% endif %}
+      {% endfor %}
+      {% if page_obj.has_next %}
+      <li class="page-item"><a class="page-link" data-wms-product-list-link href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page={{ page_obj.next_page_number }}">下一页</a></li>
+      <li class="page-item"><a class="page-link" data-wms-product-list-link href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page={{ paginator.num_pages }}">末页</a></li>
+      {% endif %}
+    </ul></nav>
+    {% endif %}
+  </div>
   </div>
 </div>
 {% endblock %}

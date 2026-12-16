@@ -1,62 +1,14 @@
-this is a new project for me to learn django
+# 海外仓数据分析可视化
 
-# 启动应用
-.\.venv\Scripts\python.exe manage.py runserver
+领星海外仓系统负责现场作业，也是全部业务数据的来源。用户从领星导出 Excel 文件，导入本平台后查看入库进度、SKU 资料、库存快照和库位分布。平台不向领星回写作业。
 
-# backup db
-Copy-Item .\db.sqlite3 ..\learnDjangoDBback\db_backup_20261012.sqlite3
-python manage.py dumpdata --indent 2 --output ..\learnDjangoDBback\db_backup_20261012.json
+## 现在可以做什么
 
-# Django 的系统检查
-python manage.py check
+1. 核对客户、仓库和授权，导入客户 SKU，检查 FNSKU 和尺寸。
+2. 导入入库单，按签收日查看清点、实收和上架进度。
+3. 导入库位库存，选择快照查看明细。在已配置布局的仓库查看估算占用。
 
-# 比较你现在的 models.py 和 Django 已记录的模型结构，生成一份数据库结构变更方案。
-python manage.py makemigrations
-
-# 执行迁移文件，真正调整数据库结构
-python manage.py migrate
-
-# 查看 hello 应用的迁移状态
-.\.venv\Scripts\python.exe manage.py showmigrations hello
-
-# 查看将要执行的迁移计划
-.\.venv\Scripts\python.exe manage.py migrate --plan
-
-# 应用 hello 的最新迁移（包括刚生成的 0016）
-.\.venv\Scripts\python.exe manage.py migrate hello
-
-# 应用所有应用的迁移
-.\.venv\Scripts\python.exe manage.py migrate
-
-# 查看某个迁移会执行的 SQL，不会执行迁移
-.\.venv\Scripts\python.exe manage.py sqlmigrate hello 0016
-
-# 运行测试用例
-python manage.py test hello
-python manage.py test hello.tests.test_inbound_receive
-python manage.py test hello.tests.test_inbound_item
-
-# 运行批量生成数据
-python manage.py seed_test_data
-python manage.py seed_test_data --module inbound --count 120 --prefix TEST-PAGE
-python manage.py seed_test_data --module inbound --count 120 --prefix TEST-PAGE --dry-run
-
-# 测试覆盖率
-python -m coverage run --branch manage.py test hello.tests.test_seed_test_data
-python -m coverage report -m hello/test_data/common.py
-
----
-
-# 海外仓 WMS
-
-这是一个使用 Django 开发的海外仓仓储管理系统（WMS）学习与迭代项目。当前实现集中在系统管理、用户/角色/仓库授权、入库收货、库存查询和操作审计；出库和 PDA 作业尚未形成可用流程。
-
-## 当前状态
-
-- 当前分支：`main`
-- 最近里程碑：M2.12（已提交）
-- 最近提交：`2705112ee4bfdfc276f8e6450a03c23a82748e1d`
-- 下一阶段尚未确认为 M3 需求；先进行现状盘点和需求梳理。详见 [项目状态](docs/PROJECT_STATUS.md) 与 [路线图](docs/ROADMAP.md)。
+入库优先级、上架库位推荐和移库建议正在规划。详见[进度与导入入口](docs/PROJECT_STATUS.md)、[数据流和指标口径](docs/WMS_ARCHITECTURE.md)、[路线图](docs/ROADMAP.md)和[开发指南](docs/DEVELOPMENT_GUIDE.md)。
 
 ## 技术栈
 
@@ -70,14 +22,17 @@ python -m coverage report -m hello/test_data/common.py
 
 ```text
 web_project/                 Django 配置、根 URL、ASGI/WSGI
-hello/                       WMS 主应用
+hello/                       数据分析主应用
   models.py                  业务、账户、仓库、库存与审计模型
-  views.py                   首页、入库、库存页面
+  views.py                   入库、日报、库存快照和仓库图
+  product_views.py           客户商品查询和导入
+  *_import.py                商品、入库单和库存快照解析与写入
+  config/warehouse_visualization/  仓库布局配置
   management_views.py        系统管理、审计和历史查询页面
   services/                  权限、仓库范围、审计、并发与账户安全
   middleware.py              登录、账户安全、当前仓库和数据库争用处理
-  migrations/                0001–0012 数据库迁移
-  templates/                 登录及 WMS 页面模板
+  migrations/                0001–0021 数据库迁移
+  templates/                 登录及分析 页面模板
   tests/                     Django 自动化测试
 docs/                        架构、操作、需求和里程碑报告
 manage.py                    Django 管理入口
@@ -142,13 +97,13 @@ python manage.py migrate
 
 这条命令会修改当前配置的数据库，只能用于确认过的本地开发库。不要对生产库或含有用户数据的数据库照抄执行。隔离验证和单元测试不需要对开发数据库执行迁移。
 
-需要登录 WMS 管理页面时，新数据库通常还需要初始化唯一 Super Admin；项目禁用了普通 Django `createsuperuser`。阅读 `docs/M2_OPERATIONS.md` 后，使用明确选择且二次确认的用户名执行：
+需要登录平台 管理页面时，新数据库通常还需要初始化唯一 Super Admin；项目禁用了普通 Django `createsuperuser`。阅读 `docs/M2_OPERATIONS.md` 后，使用明确选择且二次确认的用户名执行：
 
 ```powershell
 python manage.py init_superadmin --username <明确选择的账号> --confirm-username <再次输入同一账号>
 ```
 
-命令会交互读取初始密码并要求首次改密；不要将密码写入命令行、文档或 Git。系统初始化不是运行 `check` 或查看公开登录页的前置条件。WMS 首次使用还需按真实业务资料创建/核实仓库并完成用户授权。
+命令会交互读取初始密码并要求首次改密；不要将密码写入命令行、文档或 Git。系统初始化不是运行 `check` 或查看公开登录页的前置条件。平台首次使用还需按真实业务资料创建/核实仓库并完成用户授权。
 
 ### 配置与安全边界
 
@@ -165,3 +120,21 @@ python manage.py init_superadmin --username <明确选择的账号> --confirm-us
 3. 不要直接在 `main` 上开发；从最新 `main` 创建独立功能分支，完成对应测试和代码审查后再合并。
 4. 数据迁移、审计触发器和历史数据分类属于高风险变更；开发环境验证不能代替真实历史数据库副本演练。
 5. 提交前检查 `git status`，避免纳入 `db.sqlite3`、`logs/`、密钥和个人环境文件。
+
+## 常用维护命令
+
+以下命令使用已激活的开发环境。测试数据只用于隔离开发库，不混入领星分析数据。
+
+```powershell
+python manage.py showmigrations hello
+python manage.py migrate --plan
+python manage.py makemigrations --check --dry-run
+python manage.py test hello.tests.test_inbound_daily_report hello.tests.test_inventory_snapshot_import
+python manage.py seed_test_data --module inbound --count 120 --prefix TEST-PAGE --dry-run
+```
+
+旧库升级前先备份并验证恢复，参阅 [M2 运维说明](docs/M2_OPERATIONS.md)。本地 SQLite 停写并关闭连接后，可用以下命令备份到已存在的受控目录。
+
+```powershell
+Copy-Item .\db.sqlite3 ("..\learnDjangoDBback\db_backup_{0}.sqlite3" -f (Get-Date -Format yyyyMMddHHmmss))
+```
