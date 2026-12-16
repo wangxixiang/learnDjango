@@ -74,7 +74,7 @@
         <thead><tr><th>fnSku</th><th>sku</th><th>productName</th><th>Customer/客户</th><th>Location/库位</th><th>Area/库区</th><th>Stock Property/库存属性</th><th>Total Stock/总库存</th><th>Unboxed Inventory/未装箱库存</th><th>Locked Inventory/锁定库存</th><th>未装箱库存体积（m³）</th></tr></thead>
         <tbody>
           {% for row in page_obj %}
-          <tr><td>{{ row.source_fn_sku }}</td><td>{{ row.source_sku }}</td><td>{{ row.source_product_name }}</td><td>{{ row.source_customer }}</td><td>{{ row.source_location }}</td><td>{{ row.source_area }}</td><td>{{ row.source_stock_property }}</td><td>{{ row.source_total_stock|floatformat:"0" }}</td><td>{{ row.source_unboxed_inventory|floatformat:"0" }}</td><td>{{ row.source_locked_inventory|floatformat:"0" }}</td><td>{{ row.unboxed_volume|default_if_none:"—"|floatformat:6 }}</td></tr>
+          <tr><td>{{ row.source_fn_sku }}</td><td>{{ row.source_sku }}</td><td>{{ row.source_product_name }}</td><td>{{ row.source_customer }}</td><td>{{ row.source_location }}</td><td>{{ row.source_area }}</td><td>{{ row.source_stock_property }}</td><td>{{ row.source_total_stock|floatformat:"0" }}</td><td>{{ row.source_unboxed_inventory|floatformat:"0" }}</td><td>{{ row.source_locked_inventory|floatformat:"0" }}</td><td>{% if row.unboxed_volume is None %}—{% else %}{{ row.unboxed_volume|floatformat:6 }}{% endif %}</td></tr>
           {% empty %}<tr><td colspan="11" class="text-center text-body-secondary py-4">没有符合条件的快照明细。</td></tr>{% endfor %}
         </tbody>
       </table>

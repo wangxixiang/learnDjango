@@ -1,4 +1,5 @@
 from django.urls import path
+from django.views.generic import TemplateView
 
 from . import account_views, management_views, product_views, views
 
@@ -55,4 +56,5 @@ urlpatterns = [
     path("inventory/snapshots/<int:snapshot_id>/", views.inventory_snapshot_detail, name="inventory_snapshot_detail"),
     path("products/", product_views.product_list, name="customer_product_list"),
     path("products/import/", product_views.product_import, name="customer_product_import"),
+    path("tools/list-compare/", TemplateView.as_view(template_name="hello/list_compare.html"), name="list_compare"),
 ]

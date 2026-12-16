@@ -1,11 +1,14 @@
 from datetime import datetime, time, timedelta
+from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from hello.models import Customer, Inventory, InventorySnapshot, InventorySnapshotRow, Warehouse
+from hello.models import (
+    Customer, CustomerProduct, Inventory, InventorySnapshot, InventorySnapshotRow, Product, Warehouse,
+)
 from hello.tests.management_utils import grant_wms_access
 
 
@@ -50,7 +53,7 @@ class InventorySnapshotPagesTests(TestCase):
         response = self.client.get(reverse("inventory_snapshot_list"), {"date_from": self.newer.snapshot_at.date(), "date_to": self.newer.snapshot_at.date(), "snapshot_no": "20260103", "warehouse": self.warehouse.pk})
         self.assertEqual(list(response.context["page_obj"].object_list), [self.newer])
         self.assertEqual(response.context["paginator"].count, 1)
-        self.assertEqual(response.context["page_obj"].object_list[0].row_count, 4)
+        self.assertEqual(response.context["page_obj"].object_list[0].row_count, 3)
 
     def test_snapshot_link_opens_detail_and_rows_are_sorted_and_filterable(self):
         response = self.client.get(reverse("inventory_snapshot_list"))
@@ -122,3 +125,50 @@ class InventorySnapshotPagesTests(TestCase):
         response = self.client.get(reverse("inventory_snapshot_detail", args=[self.older.pk]), {"location": "Z-", "sku": "FILTER", "page": "2"})
         self.assertTrue(response.context["page_obj"].has_previous())
         self.assertContains(response, "location=Z-&amp;sku=FILTER&amp;page=1")
+
+    def test_list_stock_and_volume_totals_use_scoped_rows_and_dimension_fallback(self):
+        product = Product.objects.create(barcode="volume", name="Product", weight=10)
+        dims = CustomerProduct.objects.create(
+            customer=self.customer, product=product, customer_sku="SKU-B", name="Product",
+            wms_length=30, oms_length=99, oms_width=20, wms_height=10,
+        )
+        InventorySnapshotRow.objects.filter(snapshot=self.newer, source_location="B-02").update(
+            customer_product=dims, source_total_stock=15,
+            source_unboxed_inventory=10, source_locked_inventory=5,
+        )
+        InventorySnapshotRow.objects.filter(snapshot=self.newer, source_location="B-03").update(
+            customer_product=dims, warehouse=None, source_warehouse="Warehouse SNAP (SNAP)",
+        )
+        InventorySnapshotRow.objects.filter(snapshot=self.newer, source_location="B-05").update(
+            customer_product=dims, source_warehouse="Warehouse SNAP (SNAP)",
+        )
+        response = self.client.get(reverse("inventory_snapshot_list"), {"snapshot_no": "20260103", "wms_tab": "1"})
+        snapshot = response.context["page_obj"].object_list[0]
+        self.assertEqual(snapshot.row_count, 3)
+        self.assertEqual((snapshot.stock_total, snapshot.unboxed_total, snapshot.locked_total), (21, 14, 7))
+        self.assertEqual(
+            (snapshot.stock_volume, snapshot.unboxed_volume, snapshot.locked_volume),
+            (Decimal("0.108"), Decimal("0.072"), Decimal("0.036")),
+        )
+        self.assertEqual((snapshot.stock_missing, snapshot.unboxed_missing, snapshot.locked_missing), (3, 2, 1))
+        self.assertContains(response, "总库存体积（m³）")
+        self.assertContains(response, "未装箱库存总体积（m³）")
+        self.assertContains(response, "锁定库存总体积（m³）")
+        self.assertContains(response, "2 件缺少有效尺寸，未计入体积")
+        self.assertContains(response, "0.072")
+
+        detail = self.client.get(
+            reverse("inventory_snapshot_detail", args=[self.newer.pk]), {"unboxed_volume_lt": "0.02"}
+        )
+        rows = list(detail.context["page_obj"])
+        self.assertEqual([row.source_location for row in rows], ["B-03"])
+        self.assertAlmostEqual(rows[0].unboxed_volume, Decimal("0.012"), places=9)
+
+    def test_list_distinguishes_zero_volume_from_all_dimensions_missing(self):
+        InventorySnapshotRow.objects.filter(snapshot=self.older).update(source_locked_inventory=0)
+        response = self.client.get(reverse("inventory_snapshot_list"), {"snapshot_no": "20260101"})
+        snapshot = response.context["page_obj"].object_list[0]
+        self.assertIsNone(snapshot.stock_volume)
+        self.assertIsNone(snapshot.unboxed_volume)
+        self.assertEqual(snapshot.locked_volume, Decimal(0))
+        self.assertContains(response, "3 件缺少有效尺寸，未计入体积")

@@ -10,7 +10,7 @@ from django.shortcuts import render, redirect
 from django.utils.timezone import datetime
 from django.http import HttpResponse, request
 from django.db import transaction
-from django.db.models import Count, Sum, Max, OuterRef, Subquery, IntegerField, BigIntegerField, DecimalField, CharField, Q, Prefetch, F, Value, Case, When, ExpressionWrapper
+from django.db.models import Count, Sum, Max, OuterRef, Subquery, IntegerField, DecimalField, CharField, Q, Prefetch, F, Value, Case, When, ExpressionWrapper
 from django.core.paginator import Paginator
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404
@@ -25,6 +25,7 @@ from hello.snapshot_uploads import (
     stage_uploaded_file, staged_upload_path,
 )
 from hello.business_security import _authorize_business
+from hello.services.inventory_snapshot_totals import add_snapshot_totals, snapshot_dimensions
 from hello.services.wms_permissions import has_wms_permission
 from hello.services.warehouse_visualization import (
     VisualizationConfigError,
@@ -239,7 +240,7 @@ def inbound_daily_report(request):
     start_utc = start_local.astimezone(datetime_timezone.utc)
     end_utc = end_local.astimezone(datetime_timezone.utc)
 
-    # This is the single report cohort. Every metric and both tables derive from it.
+    # These are the signing-date metrics and exception tables; the forecast cards use created_at.
     base_orders = InboundOrder.objects.filter(
         warehouse=request.current_warehouse,
         signed_at__gte=start_utc,
@@ -264,6 +265,27 @@ def inbound_daily_report(request):
             output_field=IntegerField(),
         )
     ).aggregate(total=Coalesce(Sum("_expected_qty"), Value(0), output_field=IntegerField()))["total"]
+
+    forecast_start = today - timedelta(days=6)
+    forecast_start_utc = datetime_class.combine(
+        forecast_start, datetime_time.min, tzinfo=berlin
+    ).astimezone(datetime_timezone.utc)
+    forecast_end_utc = datetime_class.combine(
+        today + timedelta(days=1), datetime_time.min, tzinfo=berlin
+    ).astimezone(datetime_timezone.utc)
+    # Imported orders retain their creation timestamp on re-import.
+    forecast_orders = InboundOrder.objects.filter(
+        warehouse=request.current_warehouse,
+        created_at__gte=forecast_start_utc,
+        created_at__lt=forecast_end_utc,
+        status=InboundStatus.EXPECTED,
+    )
+    forecast = forecast_orders.annotate(
+        _expected_qty=Coalesce(Subquery(expected_per_order, output_field=IntegerField()), Value(0))
+    ).aggregate(
+        order_count=Count("pk"),
+        total=Coalesce(Sum("_expected_qty"), Value(0)),
+    )
 
     report_items = InboundItem.objects.filter(inbound_order_id__in=base_orders.values("pk"))
     item_totals = report_items.aggregate(
@@ -291,22 +313,9 @@ def inbound_daily_report(request):
         & Q(expected_qty=F("putaway_qty"))
     )).order_by("signed_at", "code", "pk")
 
-    page_size = 20
-    missing_paginator = Paginator(missing_orders, page_size)
-    mismatch_paginator = Paginator(per_order_quantities, page_size)
-    missing_page = missing_paginator.get_page(request.GET.get("missing_page"))
-    mismatch_page = mismatch_paginator.get_page(request.GET.get("mismatch_page"))
-    missing_order_codes = "\n".join(missing_orders.values_list("code", flat=True))
-    mismatch_order_codes = "\n".join(per_order_quantities.values_list("code", flat=True))
-
-    missing_params = request.GET.copy()
-    missing_params.pop("missing_page", None)
-    missing_params["start_date"] = start_date.isoformat()
-    missing_params["end_date"] = end_date.isoformat()
-    mismatch_params = request.GET.copy()
-    mismatch_params.pop("mismatch_page", None)
-    mismatch_params["start_date"] = start_date.isoformat()
-    mismatch_params["end_date"] = end_date.isoformat()
+    # Load every exception once; the tables and the clipboard lists share the same rows.
+    missing_orders = list(missing_orders)
+    mismatch_orders = list(per_order_quantities)
 
     return render(request, "hello/inbound_daily_report.html", {
         "start_date": start_date.isoformat(),
@@ -318,14 +327,16 @@ def inbound_daily_report(request):
         "expected_total": expected_total,
         "received_total": item_totals["received"],
         "putaway_total": item_totals["putaway"],
-        "missing_page": missing_page,
-        "missing_paginator": missing_paginator,
-        "missing_order_codes": missing_order_codes,
-        "mismatch_page": mismatch_page,
-        "mismatch_paginator": mismatch_paginator,
-        "mismatch_order_codes": mismatch_order_codes,
-        "missing_query": missing_params.urlencode(),
-        "mismatch_query": mismatch_params.urlencode(),
+        "forecast_order_count": forecast["order_count"],
+        "forecast_total": forecast["total"],
+        "forecast_start": forecast_start,
+        "forecast_end": today,
+        "missing_orders": missing_orders,
+        "missing_count": len(missing_orders),
+        "missing_order_codes": "\n".join(order.code for order in missing_orders),
+        "mismatch_orders": mismatch_orders,
+        "mismatch_count": len(mismatch_orders),
+        "mismatch_order_codes": "\n".join(order.code for order in mismatch_orders),
     })
 
 
@@ -702,9 +713,11 @@ def _snapshot_row_scope(request):
     warehouses = list(_snapshot_warehouses(request))
     scope = Q(warehouse_id__in=[warehouse.pk for warehouse in warehouses])
     for warehouse in warehouses:
-        scope |= Q(source_warehouse__iexact=warehouse.code)
-        scope |= Q(source_warehouse__iexact=warehouse.name)
-        scope |= Q(source_warehouse__iendswith=f"({warehouse.code})")
+        scope |= Q(warehouse__isnull=True) & (
+            Q(source_warehouse__iexact=warehouse.code)
+            | Q(source_warehouse__iexact=warehouse.name)
+            | Q(source_warehouse__iendswith=f"({warehouse.code})")
+        )
     return scope
 
 
@@ -755,11 +768,9 @@ def warehouse_visualization(request):
 
 def inventory_snapshot_list(request):
     _authorize_business(request, "view_inventory_wms")
-    row_counts = InventorySnapshotRow.objects.filter(snapshot_id=OuterRef("pk")).values("snapshot_id").annotate(total=Count("pk")).values("total")
-    unboxed_totals = InventorySnapshotRow.objects.filter(snapshot_id=OuterRef("pk")).values("snapshot_id").annotate(total=Sum("source_unboxed_inventory")).values("total")
-    snapshots = _visible_snapshots(request).annotate(
-        row_count=Subquery(row_counts, output_field=IntegerField()),
-        unboxed_total=Coalesce(Subquery(unboxed_totals, output_field=BigIntegerField()), Value(0), output_field=BigIntegerField()),
+    visible_rows = InventorySnapshotRow.objects.filter(_snapshot_row_scope(request))
+    snapshots = InventorySnapshot.objects.filter(
+        pk__in=visible_rows.order_by().values("snapshot_id")
     ).order_by("-snapshot_at", "-pk")
     date_from = request.GET.get("date_from", "").strip()
     date_to = request.GET.get("date_to", "").strip()
@@ -787,11 +798,10 @@ def inventory_snapshot_list(request):
         current = getattr(request, "current_warehouse", None)
         if current is None or int(warehouse_id) != current.pk:
             snapshots = snapshots.none()
-        else:
-            visible_rows = InventorySnapshotRow.objects.filter(_snapshot_row_scope(request))
-            snapshots = snapshots.filter(rows__in=visible_rows).distinct()
     paginator = Paginator(snapshots, 20)
     page_obj = paginator.get_page(request.GET.get("page"))
+    page_obj.object_list = list(page_obj.object_list)
+    add_snapshot_totals(page_obj.object_list, visible_rows)
     filters = request.GET.copy()
     filters.pop("page", None)
     return render(request, "hello/inventory_snapshot_list.html", {
@@ -836,15 +846,16 @@ def inventory_snapshot_detail(request, snapshot_id):
         else:
             rows = rows.filter(source_unboxed_inventory__lt=int(unboxed_limit_raw))
 
+    rows = rows.alias(**snapshot_dimensions())
     unboxed_volume = ExpressionWrapper(
-        Coalesce(F("customer_product__wms_length"), F("customer_product__oms_length"))
-        * Coalesce(F("customer_product__wms_width"), F("customer_product__oms_width"))
-        * Coalesce(F("customer_product__wms_height"), F("customer_product__oms_height"))
-        * F("source_unboxed_inventory")
-        / Value(Decimal("1000000"), output_field=DecimalField(max_digits=7, decimal_places=0)),
+        F("unit_length") * F("unit_width") * F("unit_height")
+        * F("source_unboxed_inventory") * Value(Decimal("0.000001")),
         output_field=DecimalField(max_digits=60, decimal_places=9),
     )
-    rows = rows.annotate(unboxed_volume=unboxed_volume)
+    rows = rows.annotate(unboxed_volume=Case(
+        When(unit_length__gt=0, unit_width__gt=0, unit_height__gt=0, then=unboxed_volume),
+        output_field=DecimalField(max_digits=60, decimal_places=9),
+    ))
     if volume_limit_raw:
         try:
             volume_limit = Decimal(volume_limit_raw)

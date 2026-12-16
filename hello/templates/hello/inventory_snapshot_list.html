@@ -32,9 +32,43 @@
   <div class="card">
     <div class="table-responsive">
       <table class="table table-striped table-hover mb-0">
-        <thead><tr><th>快照号</th><th>快照生成时间</th><th>导入时间</th><th>明细数量</th><th>未装箱库存总数</th></tr></thead>
+        <thead>
+          <tr>
+            <th scope="col" class="text-nowrap">快照号</th>
+            <th scope="col" class="text-nowrap">快照生成时间</th>
+            <th scope="col" class="text-nowrap">导入时间</th>
+            <th scope="col" class="text-end text-nowrap">明细数量</th>
+            <th scope="col" class="text-end text-nowrap">总库存总数（件）</th>
+            <th scope="col" class="text-end text-nowrap">总库存体积（m³）</th>
+            <th scope="col" class="text-end text-nowrap">未装箱库存总数（件）</th>
+            <th scope="col" class="text-end text-nowrap">未装箱库存总体积（m³）</th>
+            <th scope="col" class="text-end text-nowrap">锁定库存总数（件）</th>
+            <th scope="col" class="text-end text-nowrap">锁定库存总体积（m³）</th>
+          </tr>
+        </thead>
         <tbody>
-          {% for snapshot in page_obj %}<tr><td><a href="{% url 'inventory_snapshot_detail' snapshot.pk %}{% if request.GET.wms_tab %}?wms_tab=1{% endif %}">{{ snapshot.snapshot_no }}</a></td><td>{{ snapshot.snapshot_at|date:"Y-m-d H:i:s" }}</td><td>{{ snapshot.imported_at|date:"Y-m-d H:i:s" }}</td><td>{{ snapshot.row_count }}</td><td>{{ snapshot.unboxed_total }}</td></tr>{% empty %}<tr><td colspan="5" class="text-center text-body-secondary py-4">没有符合条件的库存快照。</td></tr>{% endfor %}
+          {% for snapshot in page_obj %}
+          <tr>
+            <td><a href="{% url 'inventory_snapshot_detail' snapshot.pk %}{% if request.GET.wms_tab %}?wms_tab=1{% endif %}">{{ snapshot.snapshot_no }}</a></td>
+            <td class="text-nowrap">{{ snapshot.snapshot_at|date:"Y-m-d H:i:s" }}</td>
+            <td class="text-nowrap">{{ snapshot.imported_at|date:"Y-m-d H:i:s" }}</td>
+            <td class="text-end">{{ snapshot.row_count }}</td>
+            <td class="text-end text-nowrap">{{ snapshot.stock_total }}</td>
+            <td class="text-end text-nowrap">{% if snapshot.stock_volume is None %}—{% else %}{{ snapshot.stock_volume|floatformat:"3" }}{% endif %}
+              {% if snapshot.stock_missing %}<small class="text-body-secondary" title="{{ snapshot.stock_missing }} 件缺少有效尺寸，未计入体积">缺尺寸</small>{% endif %}
+            </td>
+            <td class="text-end text-nowrap">{{ snapshot.unboxed_total }}</td>
+            <td class="text-end text-nowrap">{% if snapshot.unboxed_volume is None %}—{% else %}{{ snapshot.unboxed_volume|floatformat:"3" }}{% endif %}
+              {% if snapshot.unboxed_missing %}<small class="text-body-secondary" title="{{ snapshot.unboxed_missing }} 件缺少有效尺寸，未计入体积">缺尺寸</small>{% endif %}
+            </td>
+            <td class="text-end text-nowrap">{{ snapshot.locked_total }}</td>
+            <td class="text-end text-nowrap">{% if snapshot.locked_volume is None %}—{% else %}{{ snapshot.locked_volume|floatformat:"3" }}{% endif %}
+              {% if snapshot.locked_missing %}<small class="text-body-secondary" title="{{ snapshot.locked_missing }} 件缺少有效尺寸，未计入体积">缺尺寸</small>{% endif %}
+            </td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="10" class="text-center text-body-secondary py-4">没有符合条件的库存快照。</td></tr>
+          {% endfor %}
         </tbody>
       </table>
     </div>

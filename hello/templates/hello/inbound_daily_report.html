@@ -7,7 +7,9 @@
 
 {% block content %}
 <style>
-  body.inbound-daily-report-page .inbound-report-table-scroll { height: auto; max-height: 58rem; overflow-x: auto; overflow-y: auto; flex: 0 1 auto; }
+  .inbound-report-forecast-card { background-color: var(--bs-info-bg-subtle, #e8f4ff); }
+  @media (min-width: 1400px) { .inbound-report-summary > .col { flex: 0 0 auto; width: 12.5%; } }
+  body.inbound-daily-report-page .inbound-report-table-scroll { height: auto; max-height: none; overflow-x: auto; overflow-y: auto; flex: 0 1 auto; }
   .inbound-report-table-scroll thead th { position: sticky; top: 0; z-index: 2; background: #f8f9fa; }
   body.wms-tab-page.wms-paginated-page.inbound-daily-report-page { height: auto; min-height: 100vh; overflow-x: hidden; overflow-y: auto; }
   body.wms-tab-page.wms-paginated-page.inbound-daily-report-page .app-wrapper { height: auto; min-height: 100vh; overflow: visible; }
@@ -15,7 +17,7 @@
   body.wms-tab-page.wms-paginated-page.inbound-daily-report-page .app-content { display: block; height: auto; min-height: 0; overflow: visible; }
   body.wms-tab-page.wms-paginated-page.inbound-daily-report-page .wms-paginated-content { display: block; height: auto; min-height: 0; }
   body.wms-tab-page.wms-paginated-page.inbound-daily-report-page .wms-paginated-card { display: block; flex: none; min-height: 0; }
-  body.wms-tab-page.wms-paginated-page.inbound-daily-report-page .wms-paginated-table { height: auto; max-height: 58rem; min-height: 0; overflow-x: auto; overflow-y: auto; flex: 0 1 auto; }
+  body.wms-tab-page.wms-paginated-page.inbound-daily-report-page .wms-paginated-table { height: auto; max-height: none; min-height: 0; overflow-x: auto; overflow-y: auto; flex: 0 1 auto; }
   body.wms-tab-page.wms-paginated-page.inbound-daily-report-page .wms-paginated-card > .card-footer { flex: none; }
 </style>
 <div class="container-fluid">
@@ -35,24 +37,52 @@
     {% if date_error %}<div class="card-footer text-danger" role="alert">{{ date_error }} 已改为查询当天数据。</div>{% endif %}
   </form>
 
-  <h2 class="h5 mb-3">操作概况</h2>
-  <div class="row g-3 mb-4">
-    <div class="col-6 col-md-4 col-xl-2"><div class="card h-100"><div class="card-body"><div class="text-body-secondary">签收入库单数</div><div class="fs-3 fw-semibold">{{ signed_order_count }}</div></div></div></div>
-    <div class="col-6 col-md-4 col-xl-2"><div class="card h-100"><div class="card-body"><div class="text-body-secondary">清点入库单数</div><div class="fs-3 fw-semibold">{{ counted_order_count }}</div></div></div></div>
-    <div class="col-6 col-md-4 col-xl-2"><div class="card h-100"><div class="card-body"><div class="text-body-secondary">上架入库单数</div><div class="fs-3 fw-semibold">{{ putaway_order_count }}</div></div></div></div>
-    <div class="col-6 col-md-4 col-xl-2"><div class="card h-100"><div class="card-body"><div class="text-body-secondary">签收预报件数</div><div class="fs-3 fw-semibold">{{ expected_total }}</div></div></div></div>
-    <div class="col-6 col-md-4 col-xl-2"><div class="card h-100"><div class="card-body"><div class="text-body-secondary">清点件数</div><div class="fs-3 fw-semibold">{{ received_total }}</div></div></div></div>
-    <div class="col-6 col-md-4 col-xl-2"><div class="card h-100"><div class="card-body"><div class="text-body-secondary">上架件数</div><div class="fs-3 fw-semibold">{{ putaway_total }}</div></div></div></div>
+  <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+    <h2 class="h5 mb-0">操作概况</h2>
+    <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="modal"
+            data-bs-target="#inbound-forecast-help" aria-controls="inbound-forecast-help">
+      <span aria-hidden="true">ⓘ</span> 预报说明
+    </button>
+  </div>
+  <div class="row row-cols-2 row-cols-md-4 g-3 mb-4 inbound-report-summary">
+    <div class="col"><div class="card h-100"><div class="card-body"><div class="text-body-secondary">签收入库单数</div><div class="fs-3 fw-semibold">{{ signed_order_count }}</div></div></div></div>
+    <div class="col"><div class="card h-100"><div class="card-body"><div class="text-body-secondary">清点入库单数</div><div class="fs-3 fw-semibold">{{ counted_order_count }}</div></div></div></div>
+    <div class="col"><div class="card h-100"><div class="card-body"><div class="text-body-secondary">上架入库单数</div><div class="fs-3 fw-semibold">{{ putaway_order_count }}</div></div></div></div>
+    <div class="col"><div class="card h-100 inbound-report-forecast-card"><div class="card-body"><div class="text-body-secondary">预报入库单数</div><div class="fs-3 fw-semibold">{{ forecast_order_count }}</div><div class="small text-body-secondary">{{ forecast_start|date:"m-d" }}～{{ forecast_end|date:"m-d" }}</div></div></div></div>
+    <div class="col"><div class="card h-100"><div class="card-body"><div class="text-body-secondary">签收预报件数</div><div class="fs-3 fw-semibold">{{ expected_total }}</div></div></div></div>
+    <div class="col"><div class="card h-100"><div class="card-body"><div class="text-body-secondary">清点件数</div><div class="fs-3 fw-semibold">{{ received_total }}</div></div></div></div>
+    <div class="col"><div class="card h-100"><div class="card-body"><div class="text-body-secondary">上架件数</div><div class="fs-3 fw-semibold">{{ putaway_total }}</div></div></div></div>
+    <div class="col"><div class="card h-100 inbound-report-forecast-card"><div class="card-body"><div class="text-body-secondary">预报件数</div><div class="fs-3 fw-semibold">{{ forecast_total }}</div><div class="small text-body-secondary">{{ forecast_start|date:"m-d" }}～{{ forecast_end|date:"m-d" }}</div></div></div></div>
+  </div>
+
+  <div class="modal fade" id="inbound-forecast-help" tabindex="-1" aria-labelledby="inbound-forecast-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-scrollable">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h2 class="modal-title fs-5" id="inbound-forecast-title">预报说明</h2>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+        </div>
+        <div class="modal-body">
+          <ul class="mb-0">
+            <li>按德国时间统计最近 7 个自然日（含今天），不受上方签收日期筛选影响。</li>
+            <li>以首次入系统时间近似预报时间。重复导入同一单不会重置时间；旧单若首次导入，仍按这次导入日期计算。</li>
+            <li>只统计当前仓库、目前仍是「预计到货」的入库单；已签收、已上架、草稿和取消单不计入。</li>
+            <li>按入库单号去重。每张单有多条明细时，取该单最大的预报件数，再汇总。</li>
+          </ul>
+        </div>
+        <div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">关闭</button></div>
+      </div>
+    </div>
   </div>
 
   <section class="card mb-4">
-    <div class="card-header d-flex justify-content-between align-items-center gap-2"><h2 class="h5 mb-0">漏操作列表（共 {{ missing_paginator.count }} 单）</h2><button class="btn btn-outline-secondary btn-sm" type="button" data-copy-target="missing-order-codes" {% if not missing_order_codes %}disabled{% endif %}><i class="bi bi-clipboard me-1" aria-hidden="true"></i>复制全部单号</button></div>
+    <div class="card-header d-flex justify-content-start align-items-center gap-2 flex-wrap"><h2 class="h5 mb-0">漏操作列表（共 {{ missing_count }} 单）</h2><button class="btn btn-outline-secondary btn-sm" type="button" data-copy-target="missing-order-codes" {% if not missing_order_codes %}disabled{% endif %}><i class="bi bi-clipboard me-1" aria-hidden="true"></i>复制全部单号</button></div>
     <textarea id="missing-order-codes" class="d-none" aria-hidden="true" readonly>{{ missing_order_codes }}</textarea>
     <div class="table-responsive inbound-report-table-scroll">
       <table class="table table-striped table-hover align-middle mb-0">
         <thead><tr><th>入库单号</th><th>客户</th><th>签收时间</th><th>当前状态</th><th>漏操作类型</th></tr></thead>
         <tbody>
-          {% for order in missing_page %}
+          {% for order in missing_orders %}
           <tr>
             <td><a href="{% url 'inbound_detail' order.pk %}{% if request.GET.wms_tab %}?wms_tab=1{% endif %}">{{ order.code }}</a><button class="btn btn-outline-secondary btn-sm ms-1" type="button" data-copy-text="{{ order.code }}" aria-label="复制入库单号 {{ order.code }}" title="复制入库单号"><i class="bi bi-clipboard" aria-hidden="true"></i></button></td>
             <td>{{ order.customer.name }}</td>
@@ -64,25 +94,17 @@
         </tbody>
       </table>
     </div>
-    {% if missing_paginator.num_pages > 1 %}
-    <div class="card-footer d-flex justify-content-between align-items-center gap-3 flex-wrap">
-      <span>第 {{ missing_page.number }} / {{ missing_paginator.num_pages }} 页</span>
-      <nav aria-label="漏操作列表分页"><ul class="pagination pagination-sm mb-0">
-        {% if missing_page.has_previous %}<li class="page-item"><a class="page-link" data-wms-same-tab href="?{{ missing_query }}&amp;missing_page={{ missing_page.previous_page_number }}">上一页</a></li>{% else %}<li class="page-item disabled"><span class="page-link">上一页</span></li>{% endif %}
-        {% if missing_page.has_next %}<li class="page-item"><a class="page-link" data-wms-same-tab href="?{{ missing_query }}&amp;missing_page={{ missing_page.next_page_number }}">下一页</a></li>{% else %}<li class="page-item disabled"><span class="page-link">下一页</span></li>{% endif %}
-      </ul></nav>
-    </div>
-    {% endif %}
+
   </section>
 
   <section class="card">
-    <div class="card-header d-flex justify-content-between align-items-center gap-2"><h2 class="h5 mb-0">件数不一致列表（共 {{ mismatch_paginator.count }} 单）</h2><button class="btn btn-outline-secondary btn-sm" type="button" data-copy-target="mismatch-order-codes" {% if not mismatch_order_codes %}disabled{% endif %}><i class="bi bi-clipboard me-1" aria-hidden="true"></i>复制全部单号</button></div>
+    <div class="card-header d-flex justify-content-start align-items-center gap-2 flex-wrap"><h2 class="h5 mb-0">件数不一致列表（共 {{ mismatch_count }} 单）</h2><button class="btn btn-outline-secondary btn-sm" type="button" data-copy-target="mismatch-order-codes" {% if not mismatch_order_codes %}disabled{% endif %}><i class="bi bi-clipboard me-1" aria-hidden="true"></i>复制全部单号</button></div>
     <textarea id="mismatch-order-codes" class="d-none" aria-hidden="true" readonly>{{ mismatch_order_codes }}</textarea>
     <div class="table-responsive inbound-report-table-scroll">
       <table class="table table-striped table-hover align-middle mb-0">
         <thead><tr><th>入库单号</th><th>客户</th><th class="text-end">签收预报件数</th><th class="text-end">清点件数</th><th class="text-end">上架件数</th></tr></thead>
         <tbody>
-          {% for order in mismatch_page %}
+          {% for order in mismatch_orders %}
           <tr>
             <td><a href="{% url 'inbound_detail' order.pk %}{% if request.GET.wms_tab %}?wms_tab=1{% endif %}">{{ order.code }}</a><button class="btn btn-outline-secondary btn-sm ms-1" type="button" data-copy-text="{{ order.code }}" aria-label="复制入库单号 {{ order.code }}" title="复制入库单号"><i class="bi bi-clipboard" aria-hidden="true"></i></button></td>
             <td>{{ order.customer.name }}</td>
@@ -94,15 +116,7 @@
         </tbody>
       </table>
     </div>
-    {% if mismatch_paginator.num_pages > 1 %}
-    <div class="card-footer d-flex justify-content-between align-items-center gap-3 flex-wrap">
-      <span>第 {{ mismatch_page.number }} / {{ mismatch_paginator.num_pages }} 页</span>
-      <nav aria-label="件数不一致列表分页"><ul class="pagination pagination-sm mb-0">
-        {% if mismatch_page.has_previous %}<li class="page-item"><a class="page-link" data-wms-same-tab href="?{{ mismatch_query }}&amp;mismatch_page={{ mismatch_page.previous_page_number }}">上一页</a></li>{% else %}<li class="page-item disabled"><span class="page-link">上一页</span></li>{% endif %}
-        {% if mismatch_page.has_next %}<li class="page-item"><a class="page-link" data-wms-same-tab href="?{{ mismatch_query }}&amp;mismatch_page={{ mismatch_page.next_page_number }}">下一页</a></li>{% else %}<li class="page-item disabled"><span class="page-link">下一页</span></li>{% endif %}
-      </ul></nav>
-    </div>
-    {% endif %}
+
   </section>
 </div>
 <script>

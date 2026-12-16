@@ -1,10 +1,11 @@
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
-from django.db.models import Q
+from django.db.models import Prefetch
 from django.shortcuts import redirect, render
-from hello.models import Customer, CustomerProduct
+from hello.models import Customer, CustomerProduct, CustomerProductFNSKU
 from hello.product_import import ProductImportError, confirm_product_import, precheck_product_file
+from hello.services.product_stock import add_product_stock
 from hello.services.wms_permissions import require_wms_permission
 from hello.snapshot_uploads import discard_staged_upload, stage_uploaded_file, staged_upload_path
 
@@ -15,7 +16,9 @@ def product_list(request):
     sku = request.GET.get("sku", "").strip()
     fnsku = request.GET.get("fnsku", "").strip()
     customer_id = request.GET.get("customer", "").strip()
-    products = CustomerProduct.objects.select_related("customer").prefetch_related("fnskus").order_by("customer__name", "customer_sku", "pk")
+    products = CustomerProduct.objects.select_related("customer").prefetch_related(
+        Prefetch("fnskus", queryset=CustomerProductFNSKU.objects.order_by("pk"))
+    ).order_by("customer__name", "customer_sku", "pk")
     if sku: products = products.filter(customer_sku__icontains=sku)
     if fnsku: products = products.filter(fnskus__fnsku__icontains=fnsku).distinct()
     if customer_id.isdecimal(): products = products.filter(customer_id=int(customer_id))
@@ -29,6 +32,8 @@ def product_list(request):
 
     paginator = Paginator(products, page_size)
     page_obj = paginator.get_page(request.GET.get("page"))
+    page_obj.object_list = list(page_obj.object_list)
+    add_product_stock(page_obj.object_list, request.current_warehouse)
     query = request.GET.copy(); query.pop("page", None)
     query["page_size"] = str(page_size)
     if paginator.num_pages <= 7:

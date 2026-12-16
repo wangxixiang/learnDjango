@@ -10,6 +10,8 @@
   .warehouse-visualization .rack-cell { stroke: #8b949e; stroke-width: 1; cursor: pointer; }
   .warehouse-visualization .rack-label { font-weight: 700; fill: #212529; cursor: pointer; }
   .warehouse-visualization .level-label { font-size: 14px; }
+  .warehouse-visualization .rack-summary { cursor: pointer; }
+  .warehouse-visualization .rack-summary:focus-visible .rack-summary-hit { stroke: #0d6efd; stroke-width: 2; }
   .warehouse-visualization .rack-toggle { fill: #0d6efd; font-size: 15px; font-weight: 700; cursor: pointer; }
   .warehouse-visualization svg.zoomed { max-width: none; }
   .warehouse-visualization .slot-label { font-size: 9px; fill: #212529; pointer-events: none; }
@@ -75,9 +77,6 @@
   {% if not snapshots %}<div class="alert alert-info" role="status">当前工作仓库没有可用库存快照，仓库图暂不显示。</div>{% endif %}
 
   {% if payload and layout_config %}
-  {% if payload.excluded_rows.unmatched_location or payload.excluded_rows.outside_layout or payload.excluded_rows.structural_nonstorage or payload.excluded_rows.missing_location %}
-  <div class="alert alert-warning" role="status">未加入平面图的快照明细：无法唯一关联当前仓库或库位 {{ payload.excluded_rows.unmatched_location }} 条；布局标记为立柱、空白或不可用 {{ payload.excluded_rows.structural_nonstorage }} 条；超出 H101～H111 范围 {{ payload.excluded_rows.outside_layout }} 条；缺少对应 Location 记录 {{ payload.excluded_rows.missing_location }} 条。</div>
-  {% endif %}
   <div class="card">
     <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
       <div class="d-flex flex-wrap align-items-center gap-3">
@@ -91,11 +90,33 @@
           <span><i class="legend-swatch" style="background:#fff;border:3px solid #0d6efd"></i>当前选择</span>
         </div>
       </div>
-      <div class="btn-group btn-group-sm" role="group" aria-label="图形缩放"><button class="btn btn-outline-secondary" type="button" data-zoom="out" aria-label="缩小">−</button><button class="btn btn-outline-secondary" type="button" data-zoom="reset">100%</button><button class="btn btn-outline-secondary" type="button" data-zoom="in" aria-label="放大">＋</button></div>
+      <div class="d-flex flex-wrap align-items-center gap-2">
+        {% if payload.excluded_rows.unmatched_location or payload.excluded_rows.outside_layout or payload.excluded_rows.structural_nonstorage or payload.excluded_rows.missing_location %}
+        <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="modal"
+                data-bs-target="#warehouse-rules-modal" aria-controls="warehouse-rules-modal">
+          <span aria-hidden="true">ⓘ</span> 规则说明
+        </button>
+        {% endif %}
+        <div class="btn-group btn-group-sm" role="group" aria-label="图形缩放"><button class="btn btn-outline-secondary" type="button" data-zoom="out" aria-label="缩小">−</button><button class="btn btn-outline-secondary" type="button" data-zoom="reset">100%</button><button class="btn btn-outline-secondary" type="button" data-zoom="in" aria-label="放大">＋</button></div>
+      </div>
     </div>
     <div class="card-body svg-frame"><svg id="warehouse-plan" role="img" aria-label="仓库平面图"></svg></div>
   </div>
 
+  {% if payload.excluded_rows.unmatched_location or payload.excluded_rows.outside_layout or payload.excluded_rows.structural_nonstorage or payload.excluded_rows.missing_location %}
+  <div class="modal fade" id="warehouse-rules-modal" tabindex="-1" aria-labelledby="warehouse-rules-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-scrollable">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h2 class="modal-title fs-5" id="warehouse-rules-title">规则说明</h2>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+        </div>
+        <div class="modal-body"><p class="mb-0">未加入平面图的快照明细：无法唯一关联当前仓库或库位 {{ payload.excluded_rows.unmatched_location }} 条；布局标记为立柱、空白或不可用 {{ payload.excluded_rows.structural_nonstorage }} 条；超出 H101～H111 范围 {{ payload.excluded_rows.outside_layout }} 条；缺少对应 Location 记录 {{ payload.excluded_rows.missing_location }} 条。</p></div>
+        <div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">关闭</button></div>
+      </div>
+    </div>
+  </div>
+  {% endif %}
   <div class="modal fade" id="location-detail-modal" tabindex="-1" aria-labelledby="location-detail-title" aria-hidden="true">
     <div class="modal-dialog modal-xl modal-dialog-scrollable"><div class="modal-content">
       <div class="modal-header"><h2 class="modal-title fs-5" id="location-detail-title">库位详情</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button></div>
@@ -111,6 +132,7 @@
 {% block extra_js %}
 {{ block.super }}
 {% if payload and layout_config %}
+<script>{% include "hello/vendor/qrcode-generator.js" %}</script>
 <script>
 (() => {
   const root = document.getElementById('warehouse-visualization');
@@ -151,7 +173,7 @@
     if (!slot) return false;
     const itemMatch = (!filters.customer && !filters.search) || slot.items.some(item =>
       (!filters.customer || item.customer_key === filters.customer) &&
-      (!filters.search || `${item.sku} ${item.fnsku}`.toLocaleLowerCase().includes(filters.search))
+      (!filters.search || `${item.sku} ${itemFnskus(item).join(" ")}`.toLocaleLowerCase().includes(filters.search))
     );
     const statusMatch = !filters.status || slot.status === filters.status;
     return itemMatch && statusMatch;
@@ -199,16 +221,22 @@
         y += geometry.aisle_height; return;
       }
       const rack = row.rack;
-      const label = svgEl('text',{x:4,y:y+13,class:'rack-label'},rack);
-      plan.append(label);
-      plan.append(svgEl('text',{x:47,y:y+13,class:'rack-toggle','data-toggle-rack':rack,role:'button',tabindex:'0','aria-label':`${expandedRacks.has(rack)?'收起':'展开'} ${rack}`},expandedRacks.has(rack)?'−':'+'));
+      const isExpanded = expandedRacks.has(rack);
+      const header = svgEl('g', {
+        class: 'rack-summary', 'data-toggle-rack': rack, role: 'button', tabindex: '0',
+        'aria-label': (isExpanded ? '收起 ' : '展开 ') + rack,
+        'aria-expanded': String(isExpanded),
+      });
+      header.append(svgEl('rect', {x: 0, y, width, height: cellH, fill: 'transparent', class: 'rack-summary-hit'}));
+      header.append(svgEl('text', {x: 4, y: y+13, class: 'rack-label'}, rack));
+      header.append(svgEl('text', {x: 47, y: y+13, class: 'rack-toggle'}, isExpanded ? '−' : '+'));
       const pillars = new Set(row.pillar_columns || []), emptyColumns = new Set(row.empty_columns || []);
       for (let col=1; col<=66; col++) {
         const x = left+(col-1)*cellW;
         if (pillars.has(col)) {
           const pillar=svgEl('rect',{x,y,width:cellW-1,height:cellH-1,class:'pillar-cell'});
-          pillar.append(svgEl('title',{},`${rack}-${String(col).padStart(2,'0')} 立柱`)); plan.append(pillar);
-          plan.append(svgEl('text',{x:x+2,y:y+12,class:'pillar-label'},'柱'));
+          pillar.append(svgEl('title',{},`${rack}-${String(col).padStart(2,'0')} 立柱`)); header.append(pillar);
+          header.append(svgEl('text',{x:x+2,y:y+12,class:'pillar-label'},'柱'));
           continue;
         }
         if (emptyColumns.has(col)) continue;
@@ -219,9 +247,10 @@
         const hasFilter = filters.customer || filters.search || filters.status;
         const rect = svgEl('rect',{x,y,width:cellW-1,height:cellH-1,fill:fills[state],class:`rack-cell${selected?' selected-cell':''}${hasFilter&&!representative.some(slot=>slotMatches(slot,filters))?' filtered-out':''}`});
         rect.append(svgEl('title',{},`${rack}-${String(col).padStart(2,'0')} · ${labels[state]} · 未装箱库存 ${representative.reduce((n,s)=>n+s.total_quantity,0)} · SKU ${representative.reduce((n,s)=>n+s.sku_count,0)} · 占用体积 ${representative.reduce((n,s)=>n+s.occupied_volume,0).toFixed(3)} m³`));
-        plan.append(rect);
-        plan.append(svgEl('text',{x:x+1,y:y+11,class:'column-label'},String(col).padStart(2,'0')));
+        header.append(rect);
+        header.append(svgEl('text',{x:x+1,y:y+11,class:'column-label'},String(col).padStart(2,'0')));
       }
+      plan.append(header);
       y += cellH+rowGap;
       if (expandedRacks.has(rack)) {
         for (const levelName of levelOrder) {
@@ -243,29 +272,129 @@
     });
     applyZoom();
   }
+  function renderLocationQr(code) {
+    const section = document.createElement('section');
+    section.className = 'col-auto';
+    section.id = 'location-qr';
+    try {
+      const qr = window.qrcode(0, 'M');
+      qr.addData(code, 'Alphanumeric');
+      qr.make();
+      const quiet = 4;
+      const dimension = qr.getModuleCount() + quiet * 2;
+      const svg = svgEl('svg', {viewBox: `0 0 ${dimension} ${dimension}`, width: 174, height: 174, role: 'img', 'aria-label': `库位二维码：${code}`, 'shape-rendering': 'crispEdges'});
+      svg.append(svgEl('rect', {width: dimension, height: dimension, fill: '#fff'}));
+      let modules = '';
+      for (let row = 0; row < qr.getModuleCount(); row++) {
+        for (let col = 0; col < qr.getModuleCount(); col++) {
+          if (qr.isDark(row, col)) modules += `M${col + quiet} ${row + quiet}h1v1h-1z`;
+        }
+      }
+      svg.append(svgEl('path', {d: modules, fill: '#000'}));
+      section.prepend(svg);
+    } catch (error) {
+      const fallback = document.createElement('small');
+      fallback.className = 'd-block text-body-secondary';
+      fallback.textContent = '二维码暂不可用，请手动输入库位号。';
+      section.append(fallback);
+    }
+    return section;
+  }
+  function itemFnskus(item) {
+    return item.fnskus || (item.fnsku ? [item.fnsku] : []);
+  }
+  function formatDimension(value) {
+    if (value == null || value === '') return '—';
+    return String(value).replace(/(\.\d*?[1-9])0+$/, '$1').replace(/\.0+$/, '');
+  }
+  function formatDimensions(item) {
+    const values = [item.length_cm, item.width_cm, item.height_cm].map(formatDimension);
+    return values.every(value => value === '—') ? '—' : values.join(' × ');
+  }
+  function addDetailMetrics(row, values) {
+    for (const [label, value] of values) {
+      const col = document.createElement('div');
+      col.className = 'col';
+      const caption = document.createElement('div');
+      caption.className = 'small text-body-secondary';
+      caption.textContent = label;
+      const amount = document.createElement('strong');
+      amount.textContent = value;
+      col.append(caption, amount);
+      row.append(col);
+    }
+  }
   function renderDetail(code) {
     const slot=slots[code]; if(!slot) return;
     detailModal = detailModal || bootstrap.Modal.getOrCreateInstance(document.getElementById('location-detail-modal'));
     selectedLocation=code;
     document.getElementById('location-detail-title').textContent=`库位详情：${code}`;
     const body=document.getElementById('location-detail');
-    const metrics=document.createElement('div'); metrics.className='row g-3 mb-3';
-    const values=[['当前库存快照',data.snapshot.snapshot_no],['库位状态',labels[slot.status]],['SKU 种类',slot.sku_count],['库存总件数',slot.total_quantity],['总占用体积',`${slot.occupied_volume.toFixed(3)} m³`],['黄色预警阈值',`${data.thresholds.yellow_m3} m³`],['红色预警阈值',`${data.thresholds.red_m3} m³`],['默认体积 SKU 数量',slot.default_volume_sku_count]];
-    values.forEach(([label,value])=>{const col=document.createElement('div');col.className='col-6 col-lg-3';col.innerHTML=`<div class="small text-body-secondary"></div><strong></strong>`;col.querySelector('.small').textContent=label;col.querySelector('strong').textContent=value;metrics.append(col);});
-    body.replaceChildren(metrics);
+    const summary = document.createElement('div');
+    summary.className = 'row g-3 align-items-center mb-3';
+    summary.append(renderLocationQr(code));
+    addDetailMetrics(summary, [
+      ['库位状态', labels[slot.status]],
+      ['SKU 种类', slot.sku_count],
+      ['库存总件数', slot.total_quantity],
+      ['总占用体积', slot.occupied_volume.toFixed(3) + ' m³'],
+      ['黄色预警阈值', data.thresholds.yellow_m3 + ' m³'],
+      ['红色预警阈值', data.thresholds.red_m3 + ' m³'],
+    ]);
+    body.replaceChildren(summary);
     if(!slot.items.length){const empty=document.createElement('p');empty.className='text-body-secondary mb-0';empty.textContent=slot.status==='unavailable'?'该库位不可用。':'当前快照中没有未装箱库存。';body.append(empty);}
     else {
       const wrap=document.createElement('div');wrap.className='table-responsive';
       const table=document.createElement('table');table.className='table table-sm table-striped align-middle mb-0';
-      table.innerHTML='<thead><tr><th>SKU</th><th>产品名称</th><th>客户</th><th class="text-end">长 (cm)</th><th class="text-end">宽 (cm)</th><th class="text-end">高 (cm)</th><th class="text-end">单件体积 (m³)</th><th class="text-end">未装箱库存</th><th class="text-end">占用体积 (m³)</th><th>体积来源</th></tr></thead><tbody></tbody>';
+      table.innerHTML='<thead><tr><th>SKU</th><th>FNSKU</th><th>产品名称</th><th>客户</th><th class="text-end text-nowrap">尺寸（cm）</th><th class="text-end">单件体积 (m³)</th><th class="text-end">未装箱库存</th><th class="text-end">占用体积 (m³)</th><th>体积来源</th></tr></thead><tbody></tbody>';
       const tbody=table.querySelector('tbody');
-      slot.items.forEach(item=>{const tr=document.createElement('tr');const cells=[item.sku,item.product_name,item.customer,item.length_cm??'—',item.width_cm??'—',item.height_cm??'—',item.unit_volume.toFixed(3),item.quantity,item.occupied_volume.toFixed(3),item.uses_default_volume?'使用默认体积':'实际尺寸'];cells.forEach((value,i)=>{const td=document.createElement('td');td.textContent=value;if(i>=3&&i<=8)td.className='text-end';tr.append(td);});tbody.append(tr);});
+      for (const item of slot.items) {
+        const tr = document.createElement('tr');
+        const cells = [
+          item.sku, itemFnskus(item).join(', ') || '—', item.product_name, item.customer,
+          formatDimensions(item),
+          item.unit_volume.toFixed(3), item.quantity, item.occupied_volume.toFixed(3),
+          item.uses_default_volume ? '使用默认体积' : '实际尺寸',
+        ];
+        cells.forEach((value, i) => {
+          const td = document.createElement('td');
+          td.textContent = value;
+          if (i >= 4 && i <= 7) td.className = 'text-end';
+          if (i === 4) td.classList.add('text-nowrap');
+          tr.append(td);
+        });
+        tbody.append(tr);
+      }
       wrap.append(table);body.append(wrap);
     }
     renderPlan(); detailModal.show();
   }
-  plan.addEventListener('click',event=>{const toggle=event.target.closest('[data-toggle-rack]');if(toggle){event.stopPropagation();const rack=toggle.dataset.toggleRack;expandedRacks.has(rack)?expandedRacks.delete(rack):expandedRacks.add(rack);renderPlan();return;}const target=event.target.closest('[data-location]');if(!target)return;const code=target.dataset.location;if(!code||!slots[code])return;renderDetail(code);});
-  plan.addEventListener('keydown',event=>{if((event.key==='Enter'||event.key===' ')&&event.target.matches('[data-toggle-rack]')){event.preventDefault();event.target.dispatchEvent(new MouseEvent('click',{bubbles:true}));}});
+  function toggleRack(rack, restoreFocus = false) {
+    if (expandedRacks.has(rack)) expandedRacks.delete(rack);
+    else expandedRacks.add(rack);
+    renderPlan();
+    if (restoreFocus) {
+      const header = Array.from(plan.querySelectorAll('[data-toggle-rack]'))
+        .find(node => node.dataset.toggleRack === rack);
+      header?.focus();
+    }
+  }
+  plan.addEventListener('click', event => {
+    const header = event.target.closest('[data-toggle-rack]');
+    if (header) {
+      toggleRack(header.dataset.toggleRack, document.activeElement === header);
+      return;
+    }
+    const code = event.target.closest('[data-location]')?.dataset.location;
+    if (code && slots[code]) renderDetail(code);
+  });
+  plan.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    const header = event.target.closest('[data-toggle-rack]');
+    if (!header) return;
+    event.preventDefault();
+    toggleRack(header.dataset.toggleRack, true);
+  });
   document.querySelectorAll('[data-zoom]').forEach(button=>button.addEventListener('click',()=>{zoom=button.dataset.zoom==='in'?Math.min(2,zoom+.2):button.dataset.zoom==='out'?Math.max(.6,zoom-.2):1;applyZoom();}));
   [customerSelect,statusSelect].forEach(input=>input.addEventListener('change',renderPlan));
   searchInput.addEventListener('input',renderPlan);

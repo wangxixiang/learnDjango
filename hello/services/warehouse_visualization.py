@@ -227,6 +227,7 @@ def build_snapshot_payload(snapshot, warehouse, config):
             f"raw:{(row.source_customer or '').strip().casefold()}:{row.source_sku.strip().casefold()}"
         )
         item = grouped[code].get(sku_key)
+        fnsku = (row.source_fn_sku or "").strip()
         unit_volume, dimensions, uses_default = _unit_volume(customer_product, default_volume)
         if item is None:
             customer_name = customer.name if customer else row.source_customer
@@ -238,6 +239,7 @@ def build_snapshot_payload(snapshot, warehouse, config):
                 "customer_id": customer.pk if customer else None,
                 "customer_key": customer_key,
                 "fnsku": row.source_fn_sku,
+                "fnskus": [fnsku] if fnsku else [],
                 "quantity": quantity,
                 "length_cm": str(dimensions[0]) if dimensions[0] is not None else None,
                 "width_cm": str(dimensions[1]) if dimensions[1] is not None else None,
@@ -248,6 +250,8 @@ def build_snapshot_payload(snapshot, warehouse, config):
             }
         else:
             item["quantity"] += quantity
+            if fnsku and fnsku not in item["fnskus"]:
+                item["fnskus"].append(fnsku)
             item["_occupied_volume_decimal"] = unit_volume * item["quantity"]
 
     yellow = Decimal(str(config["yellow_threshold_m3"]))

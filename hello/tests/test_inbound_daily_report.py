@@ -82,6 +82,37 @@ class InboundDailyReportTest(TestCase):
     def report(self, params=None):
         return self.client.get(reverse("inbound_daily_report"), params or {})
 
+    def test_forecast_uses_recent_local_creation_dates_and_only_expected_status(self):
+        another = self.make_warehouse("FORECAST-OTHER", "Other warehouse")
+        berlin_midnight = self.local_time(2026, 12, 10, 0)
+        data = (
+            ("FIRST", InboundStatus.EXPECTED, berlin_midnight, [12, 12], None, None),
+            ("EXPECTED-TODAY", InboundStatus.EXPECTED, self.local_time(2026, 12, 16), [8], None, None),
+            ("SIGNED", InboundStatus.SIGNED, self.local_time(2026, 12, 16), [999], self.local_time(2026, 12, 16), None),
+            ("PUTAWAYED", InboundStatus.PUTAWAYED, self.local_time(2026, 12, 16), [999], self.local_time(2026, 12, 16), None),
+            ("OLDER", InboundStatus.EXPECTED, self.local_time(2026, 12, 9, 23, 59), [999], None, None),
+            ("FUTURE", InboundStatus.EXPECTED, self.local_time(2026, 12, 17, 0), [999], None, None),
+            ("CANCELLED", InboundStatus.CANCELLED, berlin_midnight, [999], None, None),
+            ("DRAFT", InboundStatus.DRAFT, berlin_midnight, [999], None, None),
+            ("OTHER-WH", InboundStatus.EXPECTED, berlin_midnight, [999], None, another),
+        )
+        for code, status, created, quantities, signed, warehouse in data:
+            order = self.make_order(code, status, signed, [(qty, 0, 0) for qty in quantities], warehouse)
+            InboundOrder.objects.filter(pk=order.pk).update(created_at=created)
+        old = InboundOrder.objects.get(code="OLDER")
+        old.receiving_remark = "Re-imported but not newly created"
+        old.save()
+
+        with patch("hello.views.timezone.now", return_value=self.local_time(2026, 12, 16, 16)):
+            response = self.report({"start_date": "2026-12-01", "end_date": "2026-12-01"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["signed_order_count"], 0)
+        self.assertEqual(response.context["forecast_start"], date(2026, 12, 10))
+        self.assertEqual(response.context["forecast_end"], date(2026, 12, 16))
+        self.assertEqual(response.context["forecast_order_count"], 2)
+        self.assertEqual(response.context["forecast_total"], 20)
+
     def test_defaults_to_today_in_berlin(self):
         report_day = date(2026, 9, 30)
         self.make_order(
@@ -119,7 +150,7 @@ class InboundDailyReportTest(TestCase):
         response = self.report({"start_date": "2026-09-30", "end_date": "2026-09-30"})
 
         self.assertEqual(response.context["signed_order_count"], 1)
-        self.assertEqual(response.context["missing_page"][0].code, "LOCAL-DAY-START")
+        self.assertEqual(response.context["missing_orders"][0].code, "LOCAL-DAY-START")
 
     def test_multi_day_range_includes_orders_from_each_selected_local_date(self):
         for code, local_dt in [
@@ -138,7 +169,7 @@ class InboundDailyReportTest(TestCase):
 
         self.assertEqual(response.context["signed_order_count"], 2)
         self.assertEqual(
-            {order.code for order in response.context["missing_page"]},
+            {order.code for order in response.context["missing_orders"]},
             {"RANGE-FIRST-DAY", "RANGE-SECOND-DAY"},
         )
 
@@ -162,7 +193,7 @@ class InboundDailyReportTest(TestCase):
 
         self.assertEqual(response.context["signed_order_count"], 4)
         self.assertEqual(
-            {order.code for order in response.context["missing_page"]},
+            {order.code for order in response.context["missing_orders"]},
             {code for code, _local_dt in expected},
         )
 
@@ -201,10 +232,10 @@ class InboundDailyReportTest(TestCase):
         self.assertEqual(response.context["expected_total"], 72)
         self.assertEqual(response.context["received_total"], 50)
         self.assertEqual(response.context["putaway_total"], 35)
-        self.assertEqual(response.context["missing_paginator"].count, 4)
-        self.assertEqual(response.context["mismatch_paginator"].count, 6)
+        self.assertEqual(response.context["missing_count"], 4)
+        self.assertEqual(response.context["mismatch_count"], 6)
         self.assertEqual(
-            {order.code for order in response.context["missing_page"]},
+            {order.code for order in response.context["missing_orders"]},
             {"REPORT-SIGNED", "REPORT-COUNTING", "REPORT-COUNTED", "REPORT-PUTAWAYING"},
         )
         self.assertNotContains(response, "REPORT-CANCELLED")
@@ -224,7 +255,7 @@ class InboundDailyReportTest(TestCase):
         self.assertEqual(response.context["expected_total"], 100)
         self.assertEqual(response.context["received_total"], 100)
         self.assertEqual(response.context["putaway_total"], 100)
-        self.assertEqual(response.context["mismatch_paginator"].count, 0)
+        self.assertEqual(response.context["mismatch_count"], 0)
 
     def test_mismatch_conditions_and_null_as_zero(self):
         signed = self.local_time(2026, 12, 13).astimezone(datetime_timezone.utc)
@@ -241,12 +272,12 @@ class InboundDailyReportTest(TestCase):
 
         response = self.report({"start_date": "2026-12-13", "end_date": "2026-12-13"})
 
-        mismatch_codes = {order.code for order in response.context["mismatch_page"]}
+        mismatch_codes = {order.code for order in response.context["mismatch_orders"]}
         self.assertEqual(
             mismatch_codes,
             {code for code, _quantities, mismatch in values if mismatch},
         )
-        self.assertEqual(response.context["mismatch_paginator"].count, 4)
+        self.assertEqual(response.context["mismatch_count"], 4)
 
     def test_other_warehouse_is_excluded_and_switching_workspace_changes_report(self):
         signed = self.local_time(2026, 12, 13).astimezone(datetime_timezone.utc)
@@ -298,43 +329,30 @@ class InboundDailyReportTest(TestCase):
 
         self.assertEqual(response.status_code, 403)
 
-    def test_independent_pagination_preserves_dates_tab_and_other_table_page(self):
+    def test_exception_tables_show_and_copy_all_rows_without_pagination(self):
         signed = self.local_time(2026, 12, 13).astimezone(datetime_timezone.utc)
         for index in range(21):
-            self.make_order(
-                f"PAGED-{index:02}",
-                InboundStatus.SIGNED,
-                signed,
-                [(10, 0, 0)],
-            )
+            self.make_order(f"ALL-ROWS-{index:02}", InboundStatus.SIGNED, signed, [(3, 0, 0)])
 
         response = self.report({
             "start_date": "2026-12-13",
             "end_date": "2026-12-13",
             "missing_page": "2",
-            "mismatch_page": "1",
+            "mismatch_page": "2",
             "wms_tab": "1",
         })
+        expected_codes = [f"ALL-ROWS-{index:02}" for index in range(21)]
+        for kind in ("missing", "mismatch"):
+            self.assertEqual([o.code for o in response.context[f"{kind}_orders"]], expected_codes)
+            self.assertEqual(response.context[f"{kind}_count"], 21)
+            self.assertEqual(response.context[f"{kind}_order_codes"].splitlines(), expected_codes)
+            self.assertContains(response, f'data-copy-target="{kind}-order-codes"')
+        self.assertNotContains(response, "missing_page=")
+        self.assertNotContains(response, "mismatch_page=")
+        self.assertContains(response, 'data-copy-text="ALL-ROWS-00"', count=2)
+        self.assertContains(response, 'data-copy-text="ALL-ROWS-20"', count=2)
+        self.assertContains(response, 'class="table-responsive inbound-report-table-scroll"', count=2)
 
-        self.assertEqual(response.context["missing_page"].number, 2)
-        self.assertEqual(response.context["mismatch_page"].number, 1)
-        self.assertEqual(response.context["missing_page"].paginator.per_page, 20)
-        self.assertEqual(response.context["mismatch_page"].paginator.per_page, 20)
-        self.assertEqual(len(response.context["mismatch_page"]), 20)
-        self.assertContains(response, "inbound-daily-report-page")
-        self.assertContains(response, "mismatch_page=2")
-        self.assertContains(response, 'data-copy-target="missing-order-codes"')
-        self.assertContains(response, 'data-copy-target="mismatch-order-codes"')
-        self.assertContains(response, 'class="table-responsive inbound-report-table-scroll"')
-        self.assertContains(response, 'data-copy-text="PAGED-20"')
-        expected_codes = {f"PAGED-{index:02}" for index in range(21)}
-        self.assertEqual(set(response.context["missing_order_codes"].splitlines()), expected_codes)
-        self.assertEqual(set(response.context["mismatch_order_codes"].splitlines()), expected_codes)
-        self.assertIn("missing_page=2", response.context["mismatch_query"])
-        for query in (response.context["missing_query"], response.context["mismatch_query"]):
-            self.assertIn("start_date=2026-12-13", query)
-            self.assertIn("end_date=2026-12-13", query)
-            self.assertIn("wms_tab=1", query)
 
     def test_invalid_or_reversed_dates_fall_back_to_today_with_message(self):
         with patch("hello.views.timezone.localdate", return_value=date(2026, 12, 13)):
