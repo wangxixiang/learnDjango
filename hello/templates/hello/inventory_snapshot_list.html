@@ -1,4 +1,5 @@
 {% extends "hello/base.html" %}
+{% load tz %}
 {% block title %}库存快照{% endblock %}
 {% block content_header %}{% endblock %}
 {% block content %}
@@ -35,8 +36,8 @@
         <thead>
           <tr>
             <th scope="col" class="text-nowrap">快照号</th>
-            <th scope="col" class="text-nowrap">快照生成时间</th>
-            <th scope="col" class="text-nowrap">导入时间</th>
+            <th scope="col" class="text-nowrap">快照生成时间（德国）</th>
+            <th scope="col" class="text-nowrap">导入时间（德国）</th>
             <th scope="col" class="text-end text-nowrap">明细数量</th>
             <th scope="col" class="text-end text-nowrap">总库存总数（件）</th>
             <th scope="col" class="text-end text-nowrap">总库存体积（m³）</th>
@@ -50,8 +51,8 @@
           {% for snapshot in page_obj %}
           <tr>
             <td><a href="{% url 'inventory_snapshot_detail' snapshot.pk %}{% if request.GET.wms_tab %}?wms_tab=1{% endif %}">{{ snapshot.snapshot_no }}</a></td>
-            <td class="text-nowrap">{{ snapshot.snapshot_at|date:"Y-m-d H:i:s" }}</td>
-            <td class="text-nowrap">{{ snapshot.imported_at|date:"Y-m-d H:i:s" }}</td>
+            <td class="text-nowrap">{{ snapshot.snapshot_at|timezone:"Europe/Berlin"|date:"Y-m-d H:i:s" }}</td>
+            <td class="text-nowrap">{{ snapshot.imported_at|timezone:"Europe/Berlin"|date:"Y-m-d H:i:s" }}</td>
             <td class="text-end">{{ snapshot.row_count }}</td>
             <td class="text-end text-nowrap">{{ snapshot.stock_total }}</td>
             <td class="text-end text-nowrap">{% if snapshot.stock_volume is None %}—{% else %}{{ snapshot.stock_volume|floatformat:"3" }}{% endif %}

@@ -1,4 +1,5 @@
 {% extends "hello/base.html" %}
+{% load tz %}
 {% block title %}库存快照 {{ snapshot.snapshot_no }}{% endblock %}
 {% block content_header %}{% endblock %}
 {% block extra_css %}
@@ -16,7 +17,7 @@
   <div class="card">
     <div class="card-body d-flex flex-wrap align-items-center gap-3 py-2">
       <span>快照号：<strong>{{ snapshot.snapshot_no }}</strong></span>
-      <span>快照生成时间：{{ snapshot.snapshot_at|date:"Y-m-d H:i:s" }}</span>
+      <span>快照生成时间（德国）：{{ snapshot.snapshot_at|timezone:"Europe/Berlin"|date:"Y-m-d H:i:s" }}</span>
       <a class="btn btn-outline-secondary btn-sm ms-auto" href="{% url 'inventory_snapshot_list' %}{% if request.GET.wms_tab %}?wms_tab=1{% endif %}">返回快照列表</a>
     </div>
   </div>

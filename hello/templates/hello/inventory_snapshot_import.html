@@ -1,4 +1,5 @@
 {% extends "hello/base.html" %}
+{% load tz %}
 {% block title %}导入库存快照{% endblock %}
 {% block page_title %}导入库存快照{% endblock %}
 {% block content %}
@@ -7,7 +8,7 @@
   {% if success %}
     <div class="card"><div class="card-body">
       <div class="alert {% if already_imported %}alert-info{% else %}alert-success{% endif %}" role="status">{% if already_imported %}该文件此前已导入，已按幂等规则返回原快照。{% else %}库存快照导入成功。{% endif %}</div>
-      <dl class="row"><dt class="col-sm-3">快照号</dt><dd class="col-sm-9">{{ snapshot.snapshot_no }}</dd><dt class="col-sm-3">导入时间</dt><dd class="col-sm-9">{{ snapshot.imported_at|date:"Y-m-d H:i:s" }}</dd><dt class="col-sm-3">成功明细数</dt><dd class="col-sm-9">{{ imported_count }}</dd></dl>
+      <dl class="row"><dt class="col-sm-3">快照号</dt><dd class="col-sm-9">{{ snapshot.snapshot_no }}</dd><dt class="col-sm-3">导入时间（德国）</dt><dd class="col-sm-9">{{ snapshot.imported_at|timezone:"Europe/Berlin"|date:"Y-m-d H:i:s" }}</dd><dt class="col-sm-3">成功明细数</dt><dd class="col-sm-9">{{ imported_count }}</dd></dl>
       <a class="btn btn-primary" href="{% url 'inventory_snapshot_detail' snapshot.pk %}">查看快照详情</a>
       <a class="btn btn-outline-secondary" href="{% url 'inventory_snapshot_list' %}">返回快照列表</a>
     </div></div>
@@ -16,7 +17,7 @@
       <p>{{ preview.message }}</p>
       {% if preview.validation_errors %}<ul class="text-danger">{% for error in preview.validation_errors %}<li>{{ error }}</li>{% endfor %}</ul>{% endif %}
       <dl class="row"><dt class="col-sm-3">文件名</dt><dd class="col-sm-9">{{ preview.filename }}</dd>
-        {% if preview.snapshot_no %}<dt class="col-sm-3">快照号</dt><dd class="col-sm-9">{{ preview.snapshot_no }}</dd><dt class="col-sm-3">快照时间</dt><dd class="col-sm-9">{{ preview.snapshot_at|date:"Y-m-d H:i:s T" }}</dd>{% endif %}
+        {% if preview.snapshot_no %}<dt class="col-sm-3">快照号</dt><dd class="col-sm-9">{{ preview.snapshot_no }}</dd><dt class="col-sm-3">快照时间（德国）</dt><dd class="col-sm-9">{{ preview.snapshot_at|timezone:"Europe/Berlin"|date:"Y-m-d H:i:s T" }}</dd>{% endif %}
         <dt class="col-sm-3">明细记录数</dt><dd class="col-sm-9">{{ preview.row_count }}</dd><dt class="col-sm-3">错误记录数</dt><dd class="col-sm-9">{{ preview.error_count }}</dd><dt class="col-sm-3">重复记录数</dt><dd class="col-sm-9">{{ preview.duplicate_count }}</dd><dt class="col-sm-3">仓库信息</dt><dd class="col-sm-9">{% for warehouse in preview.warehouse_names %}<span class="badge text-bg-secondary me-1">{{ warehouse }}</span>{% empty %}未能从文件读取仓库信息{% endfor %}</dd>
       </dl>
       {% if token and preview.error_count == 0 %}<form method="post" class="d-inline">{% csrf_token %}<input type="hidden" name="action" value="confirm"><input type="hidden" name="token" value="{{ token }}"><button class="btn btn-primary" type="submit">确认导入</button></form>{% endif %}

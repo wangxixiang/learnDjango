@@ -17,7 +17,7 @@ from django.shortcuts import get_object_or_404
 from django.urls import reverse
 from django.utils.dateparse import parse_date
 from django.utils import timezone
-from django.db.models.functions import Coalesce
+from django.db.models.functions import Coalesce, TruncDate
 from django.core.exceptions import ValidationError
 from hello.snapshot_import import SnapshotImportError, import_inventory_snapshot
 from hello.snapshot_uploads import (
@@ -786,12 +786,12 @@ def inventory_snapshot_list(request):
     if parsed_from and parsed_to and parsed_from > parsed_to:
         filter_error = "开始日期不能晚于结束日期。"
         snapshots = snapshots.none()
-    if date_from:
+    if parsed_from or parsed_to:
+        snapshots = snapshots.alias(berlin_snapshot_date=TruncDate("snapshot_at", tzinfo=ZoneInfo("Europe/Berlin")))
         if parsed_from:
-            snapshots = snapshots.filter(snapshot_at__date__gte=parsed_from)
-    if date_to:
+            snapshots = snapshots.filter(berlin_snapshot_date__gte=parsed_from)
         if parsed_to:
-            snapshots = snapshots.filter(snapshot_at__date__lte=parsed_to)
+            snapshots = snapshots.filter(berlin_snapshot_date__lte=parsed_to)
     if snapshot_no:
         snapshots = snapshots.filter(snapshot_no__icontains=snapshot_no)
     if warehouse_id.isdigit():

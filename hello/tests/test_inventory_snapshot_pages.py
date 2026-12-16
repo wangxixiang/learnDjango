@@ -1,4 +1,5 @@
-from datetime import datetime, time, timedelta
+from datetime import datetime, time, timedelta, timezone as datetime_timezone
+from zoneinfo import ZoneInfo
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
@@ -50,7 +51,8 @@ class InventorySnapshotPagesTests(TestCase):
         self.assertEqual(list(response.context["page_obj"].object_list), [self.newer, self.older])
 
     def test_list_filters_and_counts_actual_rows_without_duplicates(self):
-        response = self.client.get(reverse("inventory_snapshot_list"), {"date_from": self.newer.snapshot_at.date(), "date_to": self.newer.snapshot_at.date(), "snapshot_no": "20260103", "warehouse": self.warehouse.pk})
+        berlin_day = timezone.localdate(self.newer.snapshot_at, timezone=ZoneInfo("Europe/Berlin"))
+        response = self.client.get(reverse("inventory_snapshot_list"), {"date_from": berlin_day, "date_to": berlin_day, "snapshot_no": "20260103", "warehouse": self.warehouse.pk})
         self.assertEqual(list(response.context["page_obj"].object_list), [self.newer])
         self.assertEqual(response.context["paginator"].count, 1)
         self.assertEqual(response.context["page_obj"].object_list[0].row_count, 3)
@@ -92,18 +94,24 @@ class InventorySnapshotPagesTests(TestCase):
         self.assertEqual(self.client.get(reverse("inventory_snapshot_detail", args=[self.hidden.pk])).status_code, 404)
 
     def test_date_range_includes_start_and_end_of_selected_day(self):
-        today = timezone.localdate()
-        tz = timezone.get_current_timezone()
+        tz = ZoneInfo("Europe/Berlin")
+        today = timezone.localdate(timezone=tz)
         start = timezone.make_aware(datetime.combine(today, time.min), tz)
         end = timezone.make_aware(datetime.combine(today, time.max), tz)
         first = self.make_snapshot("BOUNDARY-START", start, "d")
         last = self.make_snapshot("BOUNDARY-END", end, "e")
         self.row(first, "DAY-START", "START")
         self.row(last, "DAY-END", "END")
+        before = self.make_snapshot("BEFORE-DAY", start - timedelta(microseconds=1), "x")
+        after = self.make_snapshot("AFTER-DAY", end + timedelta(microseconds=1), "y")
+        self.row(before, "BEFORE", "BEFORE")
+        self.row(after, "AFTER", "AFTER")
         response = self.client.get(reverse("inventory_snapshot_list"), {"date_from": today.isoformat(), "date_to": today.isoformat()})
         snapshot_nos = {snapshot.snapshot_no for snapshot in response.context["page_obj"].object_list}
         self.assertIn(first.snapshot_no, snapshot_nos)
         self.assertIn(last.snapshot_no, snapshot_nos)
+        self.assertNotIn(before.snapshot_no, snapshot_nos)
+        self.assertNotIn(after.snapshot_no, snapshot_nos)
 
     def test_reversed_date_range_is_rejected_with_message(self):
         response = self.client.get(reverse("inventory_snapshot_list"), {"date_from": "2026-12-10", "date_to": "2026-12-09"})
@@ -172,3 +180,20 @@ class InventorySnapshotPagesTests(TestCase):
         self.assertIsNone(snapshot.unboxed_volume)
         self.assertEqual(snapshot.locked_volume, Decimal(0))
         self.assertContains(response, "3 件缺少有效尺寸，未计入体积")
+
+    def test_snapshot_times_display_in_berlin_with_daylight_saving(self):
+        for month, expected in ((7, "21:58:00"), (12, "20:58:00")):
+            with self.subTest(month=month):
+                utc_at = datetime(2026, month, 16, 19, 58, tzinfo=datetime_timezone.utc)
+                snapshot = self.make_snapshot(f"TZ-{month}", utc_at, f"{month:064x}")
+                self.row(snapshot, "A-01", "TEST")
+                InventorySnapshot.objects.filter(pk=snapshot.pk).update(imported_at=utc_at)
+                date_text = f"2026-{month:02}-16 {expected}"
+                response = self.client.get(reverse("inventory_snapshot_list"), {"snapshot_no": snapshot.snapshot_no})
+                self.assertContains(response, date_text, count=2)
+                self.assertContains(response, "快照生成时间（德国）")
+                detail = self.client.get(reverse("inventory_snapshot_detail", args=[snapshot.pk]))
+                self.assertContains(detail, date_text)
+                snapshot.refresh_from_db()
+                self.assertEqual(snapshot.snapshot_at, utc_at)
+                self.assertEqual(snapshot.imported_at, utc_at)
