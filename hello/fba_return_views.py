@@ -16,8 +16,9 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_safe
 
 from hello.fba_return_import import confirm_fba, precheck_fba
-from hello.fba_return_parser import FBAFileError
+from hello.fba_return_parser import FBAFileError, RECIPIENT_FIELDS
 from hello.models import FBABoxContent, FBABoxGroup, FBAReturnDocument, FBAReturnItem
+from hello.services.measurement_display import total_box_weight_kg
 from hello.services.warehouse_access import require_current_warehouse
 from hello.services.wms_permissions import has_wms_permission, require_wms_permission
 from hello.snapshot_uploads import discard_staged_upload, stage_uploaded_file, staged_upload_path
@@ -171,6 +172,7 @@ def document_list(request, kind):
 
 
 @never_cache
+@never_cache
 @require_safe
 def document_detail(request, kind, pk):
     require_wms_permission(request.user, "view_outbound_orders")
@@ -202,9 +204,24 @@ def document_detail(request, kind, pk):
         ]
     totals = {"boxes": sum(box.count for box in boxes),
               "items": sum(box.count * line.per_box for box in boxes for line in box.items.all())}
+    items = list(document.items.order_by("sku", "pk"))
     return render(request, "hello/fba_document_detail.html", {
         **context, "doc": document, "boxes": boxes, "totals": totals,
-        "items": document.items.order_by("sku", "pk"),
+        "box_weight_kg": total_box_weight_kg([(box.count, box.weight) for box in boxes]) if kind == "OUT" else None,
+        "items": items,
+        "product_totals": {
+            "skus": len({line.sku.strip().casefold() for line in items if line.sku.strip()}),
+            "pieces": sum(line.quantity for line in items),
+        },
+        "recipient_fields": [
+            (label, document.recipient_info.get(field), field.startswith("address"))
+            for field, label, _ in RECIPIENT_FIELDS
+        ] if kind == "OUT" else (),
+        "outbound_timeline": (
+            ("创建时间", document.source_created_at),
+            ("提交时间", document.submitted_at),
+            ("出库时间", document.shipped_at),
+        ) if kind == "OUT" else (),
     })
 
 

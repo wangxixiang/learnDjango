@@ -44,7 +44,7 @@ def xlsx(tabs):
 
 def outbound(status="待出库", warehouse="W01"):
     first = ("FRO1", "旧名(OWNER1)", status, "2026-11-20 11:15:38 UTC+01:00", f"仓库({warehouse})", "10", "2")
-    return xlsx({"按箱出库": [OUT_HEADERS, [*first, "FRST1-F1", 2, 2, "B", "NEW2", "60x40x40 cm", "12 kg"],
+    return xlsx({"按箱出库": [OUT_HEADERS, [*first, "FRST1-F1", 2, 2, "B", "NEW2", "60.000x40.250x40.000 cm", "12.700 kg"],
                                        [first[0], "", "", "", "", "", "", "FRST1-F1", "", 3, "A", "NEW1", "", ""]]})
 
 
@@ -91,6 +91,26 @@ class FBAReturnImportTests(TestCase):
         detail = self.client.get(reverse("fba_outbound_detail", args=(doc.pk,)))
         self.assertContains(detail, "FRS1")
         self.assertContains(detail, "FRST1-F1")
+        self.assertContains(detail, 'class="table table-sm align-middle mb-0 outbound-box-table"')
+        packing_section = detail.content.decode().split(">装箱明细", 1)[1].split("仅用于查询", 1)[0]
+        self.assertIn("<span>2 箱</span><span>10 件</span>", packing_section)
+        self.assertIn("<span>25.4 kg</span>", packing_section)
+        products_section = detail.content.decode().split(">商品明细", 1)[1].split(">装箱明细", 1)[0]
+        self.assertIn("<span>2 SKU</span><span>10 件</span>", products_section)
+        self.assertIn(">25.4 kg</span>", products_section)
+        self.assertNotIn("<details", packing_section)
+        self.assertNotIn("新条码标签文件", packing_section)
+        self.assertContains(detail, "<th>新 FNSKU</th>", html=True)
+        self.assertContains(detail, "60x40.25x40 cm")
+        self.assertContains(detail, "12.7 kg")
+        self.assertNotContains(detail, "12.700 kg")
+        self.assertContains(detail, 'rowspan="2"', count=4)
+        self.assertContains(detail, '<th scope="col">箱内数量</th>', html=True)
+        self.assertContains(detail, '<td class="text-nowrap">NEW1</td>', html=True)
+        self.assertContains(detail, '<td class="text-nowrap">NEW2</td>', html=True)
+        label_doc = FBAReturnDocument.objects.get(kind="LABEL")
+        label_detail = self.client.get(reverse("fba_relabel_detail", args=(label_doc.pk,)))
+        self.assertNotContains(label_detail, '<details class="border rounded p-2 mb-2" open>')
         listing = self.client.get(reverse("fba_outbound_list"), {"wms_tab": 1})
         detail_url = reverse("fba_outbound_detail", args=(doc.pk,)) + "?wms_tab=1"
         self.assertContains(listing, f'<a data-wms-tab-link href="{detail_url}">FRO1</a>', html=True)
@@ -102,6 +122,89 @@ class FBAReturnImportTests(TestCase):
         self.assertFalse(duplicate.context["token"])
         self.assertEqual(FBAImportBatch.objects.count(), 2)
         self.assertFalse(InventoryTransaction.objects.exists())
+
+    def test_outbound_detail_shows_lingxing_times_in_order(self):
+        headers = ["退货出库单号", "客户", "状态", "创建时间", "仓库", "产品数量", "总箱数",
+                   "FNSKU", "SKU", "数量", "提交时间", "出库时间"]
+        contents = xlsx({"按FNSKU出库": [
+            headers,
+            ["FRO-TIME", "旧名(OWNER1)", "待出库", "2026-11-20 11:15:38 UTC+01:00",
+             "仓库(W01)", 1, 0, "FNSKU1", "SKU-A", 1, "2026-11-20 12:00:00 UTC+01:00", ""],
+        ]})
+        preview = self.preview("fba_outbound", contents)
+        self.assertEqual(preview.context["preview"]["error_count"], 0)
+        self.assertEqual(self.confirm("fba_outbound", preview).status_code, 302)
+        doc = FBAReturnDocument.objects.get(kind="OUT")
+        response = self.client.get(reverse("fba_outbound_detail", args=(doc.pk,)))
+        for text in ("2026-11-20 11:15:38", "2026-11-20 12:00:00", '<span class="visually-hidden">未记录时间</span>'):
+            self.assertContains(response, text)
+        body = response.content.decode()
+        self.assertLess(body.index(">创建时间<"), body.index(">提交时间<"))
+        self.assertLess(body.index(">提交时间<"), body.index(">出库时间<"))
+        self.assertLess(body.index(">出库时间<"), body.index(">基本信息<"))
+        self.assertNotContains(response, "领星 FBA 出库单 ·")
+        self.assertContains(response, 'class="outbound-step is-done"', count=2)
+        info = body.split(">基本信息<", 1)[1].split("</dl>", 1)[0]
+        self.assertIn('<dl class="outbound-info mb-0">', info)
+        for label in ("客户", "出库方式", "总件数 / 总箱数", "FBA 货件 / 参考单号", "物流渠道 / 跟踪号"):
+            self.assertIn(f">{label}<", info)
+        for label in ("仓库", "领星创建时间", "提交时间", "导入文件"):
+            self.assertNotIn(f">{label}<", info)
+        self.assertIn("按 FNSKU 出库", info)
+        self.assertIn('<dt>备注</dt>', info)
+        self.assertTrue(info.rstrip().endswith("—</dd></div>"))
+        self.assertLess(body.index(">备注<"), body.index(">收件人信息<"))
+        self.assertContains(response, "当前未导入收件人信息。")
+
+    def test_recipient_import_and_display_with_sparse_reimport(self):
+        recipient_headers = ["Recipient/收件人", "Telephone/电话", "Country/Region/国家/地区",
+                             "Province/State/省/州", "Address1/地址1"]
+        head = ["FRO-RECIP", "旧名(OWNER1)", "待出库", "2026-11-20 11:15:38 UTC+01:00", "仓库(W01)", 1, 0]
+        headers = ["退货出库单号", "客户", "状态", "创建时间", "仓库", "产品数量", "总箱数",
+                   "FNSKU", "SKU", "数量", *recipient_headers]
+
+        def upload(data):
+            return self.preview("fba_outbound", xlsx({"按FNSKU出库": [
+                headers, [*head, "FNSKU1", "SKU1", 1, *data],
+            ]}))
+
+        preview = upload(["<Test Recipient>", "+49 0123", "DE", "Test Province", "Example Street 123"])
+        self.assertNotContains(preview, "Example Street 123")
+        self.assertEqual(preview.context["preview"]["error_count"], 0)
+        self.assertEqual(self.confirm("fba_outbound", preview).status_code, 302)
+        doc = FBAReturnDocument.objects.get()
+        self.assertEqual(doc.recipient_info["country"], "DE")
+        self.assertEqual(doc.recipient_info["province"], "Test Province")
+        url = reverse("fba_outbound_detail", args=(doc.pk,))
+        detail = self.client.get(url)
+        self.assertContains(detail, "&lt;Test Recipient&gt;")
+        self.assertContains(detail, "Example Street 123")
+        self.assertIn("no-store", detail.headers["Cache-Control"])
+        self.assertNotContains(self.client.get(reverse("fba_outbound_list")), "Example Street 123")
+        self.assertEqual(upload(["", "＊＊", "", "", ""]).context["preview"]["unchanged"], 1)
+        self.assertEqual(self.confirm("fba_outbound", upload(["", "+49 0456", "", "", ""])).status_code, 302)
+        doc.refresh_from_db()
+        self.assertEqual(doc.recipient_info["phone"], "+49 0456")
+        self.assertEqual(doc.recipient_info["address1"], "Example Street 123")
+
+    def test_box_outbound_merges_recipient_rows_and_rejects_conflicts(self):
+        headers = [*OUT_HEADERS, "Company name/公司名称", "Post code/邮编"]
+        head = ["FRO-BOX", "旧名(OWNER1)", "待出库", "2026-11-20 11:15:38 UTC+01:00", "仓库(W01)", 5, 1]
+
+        def upload(second_company):
+            return self.preview("fba_outbound", xlsx({"按箱出库": [
+                headers, [*head, "BOX1", 1, 2, "B", "NEW2", "", "", "Mock Company", ""],
+                [head[0], "", "", "", "", "", "", "BOX1", "", 3, "A", "NEW1", "", "", second_company, "00123"],
+            ]}))
+
+        rejected = upload("Different Synthetic Company")
+        self.assertTrue(any("company" in x for x in rejected.context["preview"]["errors"]))
+        self.assertNotContains(rejected, "Different Synthetic Company")
+        self.assertFalse(rejected.context["token"])
+        preview = upload("")
+        self.assertEqual(preview.context["preview"]["error_count"], 0)
+        self.assertEqual(self.confirm("fba_outbound", preview).status_code, 302)
+        self.assertEqual(FBAReturnDocument.objects.get().recipient_info, {"company": "Mock Company", "postcode": "00123"})
 
     def test_outbound_list_displays_imported_shipment_and_reference(self):
         headers = ["退货出库单号", "客户", "状态", "创建时间", "仓库", "产品数量", "总箱数",

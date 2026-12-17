@@ -265,3 +265,7 @@ python manage.py makemigrations --check --dry-run
 4. `docs/DEVELOPMENT_GUIDE.md`
 
 然后按顺序建立自己的本地环境并初始化个人 SQLite；运行 `python manage.py check` 和 `python manage.py test hello`；阅读 `hello/models.py`；再读 `hello/services/` 和 Views；重点理解 WMS 权限、仓库授权、OperationLog 与 migration 链；最后向负责人领取一个范围明确的独立任务，并从 `main` 创建自己的分支。
+
+### 重量和尺寸的显示
+
+所有重量和长宽高的页面显示去掉小数末尾的零（14.450 → 14.45，40.000 → 40）。不四舍五入、不换算单位、不改存储值。Django 模板可用 `trim_decimal` 处理数值，或用 `trim_measurement` 处理带单位或多个尺寸的文本。

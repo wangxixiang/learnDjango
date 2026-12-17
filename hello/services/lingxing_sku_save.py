@@ -9,6 +9,7 @@ from django.db import transaction
 
 from hello.models import Customer, CustomerProduct, CustomerProductFNSKU, Product
 from hello.services.lingxing_sku_match import customer_code_index
+from hello.services.measurement_display import compact_decimal
 
 
 FIELDS = {
@@ -153,7 +154,11 @@ def preview_groups(plan):
         for change in plan["changes"]:
             if (change["product_id"] is None) != (key == "create"):
                 continue
-            deltas = [(LABELS[field], change["old"][field], value) for field, value in change["fields"].items()]
+            deltas = [
+                (LABELS[field], change["old"][field], value) if field == "name" else
+                (LABELS[field], compact_decimal(change["old"][field]), compact_decimal(value))
+                for field, value in change["fields"].items()
+            ]
             if change["add_fnskus"]:
                 deltas.append(("FNSKU", ", ".join(change["old_fnskus"]),
                                ", ".join(sorted(change["old_fnskus"] + change["add_fnskus"]))))

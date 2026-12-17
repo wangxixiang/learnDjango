@@ -957,6 +957,7 @@ class FBAReturnDocument(AuditedModel):
     remark = models.TextField(blank=True)
     # Carrier parcel summaries are separate from physical box dimensions.
     parcels = models.JSONField(default=list, blank=True)
+    recipient_info = models.JSONField(default=dict, blank=True)
     payload_sha256 = models.CharField(max_length=64)
     last_batch = models.ForeignKey(FBAImportBatch, on_delete=models.PROTECT, related_name="documents")
 

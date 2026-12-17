@@ -1,5 +1,5 @@
 from django import template
-from decimal import Decimal, InvalidOperation
+from hello.services.measurement_display import compact_decimal, compact_measurement
 from hello.services.wms_permissions import has_wms_permission
 from hello.services.warehouse_access import accessible_warehouses
 register = template.Library()
@@ -15,10 +15,9 @@ def trim_decimal(value):
     """Render decimals without insignificant trailing zeroes."""
     if value is None:
         return "-"
-    try:
-        rendered = format(Decimal(str(value)), "f")
-    except (InvalidOperation, TypeError, ValueError):
-        return value
-    if "." in rendered:
-        rendered = rendered.rstrip("0").rstrip(".")
-    return rendered
+    return compact_decimal(value)
+
+
+@register.filter
+def trim_measurement(value):
+    return compact_measurement(value)

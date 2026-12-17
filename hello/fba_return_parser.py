@@ -25,6 +25,21 @@ TEXT_FIELDS = {
     "shipping_service": ("物流渠道", 150), "tracking_no": ("物流跟踪号", 180),
     "remark": ("备注", 2000),
 }
+# key, displayed label, exact bilingual export header
+RECIPIENT_FIELDS = (
+    ("name", "收件人", "Recipient/收件人"),
+    ("company", "公司名称", "Company name/公司名称"),
+    ("phone", "电话", "Telephone/电话"),
+    ("email", "邮箱", "Email/邮箱"),
+    ("country", "国家/地区", "Country/Region/国家/地区"),
+    ("province", "省/州", "Province/State/省/州"),
+    ("district", "区县", "District/区县"),
+    ("city", "城市名称", "City/城市名称"),
+    ("postcode", "邮编", "Post code/邮编"),
+    ("house_number", "门牌号", "House number/门牌号"),
+    ("address1", "地址1", "Address1/地址1"),
+    ("address2", "地址2", "Address2/地址2"),
+)
 OUT_STATUS = {"待处理", "待拣货", "拣货中", "待出库", "已出库", "已取消"}
 LABEL_STATUS = {"待处理", "待拣货", "拣货中", "处理中", "已处理", "已取消"}
 
@@ -251,6 +266,10 @@ def read_fba_workbook(path, kind):
                         if kind == OUT:
                             for field, (column, size) in TEXT_FIELDS.items():
                                 _merge(h, field, _text(get(column), size))
+                            for field, label, header in RECIPIENT_FIELDS:
+                                value = _text(get(header) or get(label), 500)
+                                if value and not re.fullmatch(r"[＊*•\s]+", value):
+                                    _merge(h.setdefault("recipient_info", {}), field, value)
                             _merge(h, "item_count", _num(get("产品数量")))
                             _merge(h, "box_count", _num(get("总箱数")))
                             parcel = tuple(_text(get(c), 180) for c in ("承运商", "子物流跟踪号", "包裹尺寸", "包裹重量"))

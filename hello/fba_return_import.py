@@ -89,6 +89,9 @@ def _plans(path, kind, warehouse, lock=False):
         if obj and (obj.customer_id != cid or obj.method != method):
             errors.append(f"{code}：已登记单据的客户或出库方式不同，不能覆盖。")
             continue
+        # Empty recipient cells in a subsequent export are not deletions.
+        if obj and obj.recipient_info:
+            h["recipient_info"] = {**obj.recipient_info, **h.get("recipient_info", {})}
         fingerprint = _digest([cid, rec])
         if obj and obj.payload_sha256 == fingerprint:
             line.update(action="无变化")
