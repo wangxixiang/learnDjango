@@ -128,7 +128,9 @@
         restoredTabs = Array.isArray(saved.tabs) ? saved.tabs : [];
         activeKey = typeof saved.active === 'string' ? saved.active : null;
     } catch (_) { restoredTabs = []; }
-    restoredTabs = restoredTabs.filter(tab => tab && typeof tab.url === 'string' && typeof tab.title === 'string').slice(0, 20);
+    const profileEndpoint = "{% url 'profile' %}";
+    restoredTabs = restoredTabs.filter(tab => tab && typeof tab.url === 'string'
+        && typeof tab.title === 'string' && tab.url.split(/[?#]/)[0] !== profileEndpoint).slice(0, 20);
     let tabs = [];
     let activeId = null;
 

@@ -1,10 +1,16 @@
 import json
 
+from django import forms
+
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import F, Sum, Q
+from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_http_methods
 from django.contrib import messages
 from django.core.paginator import Paginator
 from django.utils import timezone
@@ -290,21 +296,76 @@ def user_unlock(request,user_id):
         create_management_audit(operation_type="USER_UNLOCK",module="USER",object_type="User",object_id=target.pk,object_code=target.username,description="解除用户锁定",operator=request.user,before=before,after={"is_manually_locked":False,"locked_until":None,"failed_login_count":0})
     return redirect("user_list")
 
+class ProfileDetailsForm(forms.Form):
+    full_name = forms.CharField(label="姓名", max_length=150, required=False)
+    phone = forms.CharField(label="电话", max_length=30, required=False)
+    email = forms.EmailField(label="邮箱", max_length=254, required=False)
+    version = forms.IntegerField(min_value=0)
+
+
+def _profile_json(request):
+    return request.headers.get("Accept") == "application/json"
+
+
+def _profile_fields(user, profile, requires_password):
+    return {
+        "full_name": profile.full_name or "",
+        "phone": profile.phone,
+        "email": user.email,
+        "version": profile.version,
+        "requires_password": requires_password,
+    }
+
+
+def _profile_error(request, message, status):
+    if _profile_json(request):
+        return JsonResponse({"message": message}, status=status)
+    messages.error(request, message)
+    return redirect("profile")
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
 def profile(request):
-    p=request.user.wms_profile
-    if request.method=="POST":
-        full_name=request.POST.get("full_name","").strip(); phone=request.POST.get("phone","").strip(); email=request.POST.get("email","").strip()
-        if canonical_super_admin(request.user) and not request.user.check_password(request.POST.get("current_password","")): raise PermissionDenied
-        with transaction.atomic():
-            before={"full_name":p.full_name,"phone":p.phone,"email":request.user.email}
-            try:
-                compare_and_swap(UserProfile,p.pk,int(request.POST.get("version",0)),{"full_name":full_name,"phone":phone})
-            except ValidationError as exc:
-                messages.error(request," ".join(exc.messages)); return redirect("profile")
-            request.user.email=email; request.user.save(update_fields=["email"]); p.refresh_from_db()
-            create_management_audit(operation_type="USER_PROFILE_UPDATE",module="USER",object_type="User",object_id=request.user.pk,object_code=request.user.username,description="更新个人资料",operator=request.user,before=before,after={"full_name":p.full_name,"phone":p.phone,"email":email})
-        messages.success(request,"个人资料已更新。"); return redirect("profile")
-    return render(request,"hello/profile.html",{"profile":p})
+    user = request.user
+    p = user.wms_profile
+    requires_password = canonical_super_admin(user)
+    if request.method == "GET":
+        if _profile_json(request):
+            return JsonResponse(_profile_fields(user, p, requires_password))
+        return redirect(reverse("home") + "?profile=1")
+
+    form = ProfileDetailsForm(request.POST)
+    if not form.is_valid():
+        return _profile_error(request, " ".join(
+            f"{form.fields[key].label or key}：{' '.join(errors)}" for key, errors in form.errors.items()
+        ), 400)
+    if requires_password and not user.check_password(request.POST.get("current_password", "")):
+        return _profile_error(request, "当前密码不正确。", 403)
+
+    fields = form.cleaned_data
+    before = {"full_name": p.full_name, "phone": p.phone, "email": user.email}
+    with transaction.atomic():
+        try:
+            compare_and_swap(UserProfile, p.pk, fields["version"], {
+                "full_name": fields["full_name"], "phone": fields["phone"],
+            })
+        except ValidationError as exc:
+            return _profile_error(request, " ".join(exc.messages), 409)
+        user.email = fields["email"]
+        user.save(update_fields=["email"])
+        p.refresh_from_db()
+        create_management_audit(
+            operation_type="USER_PROFILE_UPDATE", module="USER", object_type="User",
+            object_id=user.pk, object_code=user.username, description="更新个人资料",
+            operator=user, before=before,
+            after={"full_name": p.full_name, "phone": p.phone, "email": user.email},
+        )
+    message = "个人资料已更新。"
+    if _profile_json(request):
+        return JsonResponse({"message": message, "profile": _profile_fields(user, p, requires_password)})
+    messages.success(request, message)
+    return redirect("profile")
 
 def role_list(request):
     _gate(request,"manage_roles"); qs=WMSRole.objects.select_related("group").order_by("group__name")
@@ -443,8 +504,12 @@ def warehouse_bootstrap(request):
     return warehouse_edit(request)
 
 
+@never_cache
 def superadmin_password_change(request):
-    if not canonical_super_admin(request.user): raise PermissionDenied
+    if not canonical_super_admin(request.user):
+        if _profile_json(request):
+            return JsonResponse({"message": "没有修改该密码的权限。"}, status=403)
+        raise PermissionDenied
     form=SuperAdminPasswordForm(request.POST or None,user=request.user)
     if request.method=="POST" and form.is_valid():
         with transaction.atomic():
@@ -456,8 +521,15 @@ def superadmin_password_change(request):
             create_management_audit(operation_type="SUPER_ADMIN_PASSWORD_CHANGE",module="USER",object_type="User",object_id=target.pk,object_code=target.username,description="Super Admin 自助修改密码",operator=target,before=before,after={"password_changed":True})
         update_session_auth_hash(request,target)
         request.session[AUTH_VERSION_SESSION_KEY]=profile.auth_version
-        messages.success(request,"密码已更新，其他设备的会话已失效。")
+        message = "密码已更新，其他设备的会话已失效。"
+        if _profile_json(request):
+            return JsonResponse({"message": message})
+        messages.success(request, message)
         return redirect("profile")
+    if _profile_json(request) and request.method == "POST":
+        return JsonResponse({"message": " ".join(
+            str(error) for errors in form.errors.values() for error in errors
+        )}, status=400)
     return render(request,"hello/management_form.html",{"title":"修改 Super Admin 密码","form":form})
 
 

@@ -1,0 +1,149 @@
+<style>
+  #wms-profile-dialog { width: min(36rem, calc(100% - 2rem)); max-height: calc(100dvh - 2rem); }
+  #wms-profile-dialog::backdrop { background: rgb(0 0 0 / 45%); }
+</style>
+<dialog id="wms-profile-dialog" class="border rounded-3 bg-body text-body shadow p-0" aria-labelledby="wms-profile-title">
+  <div class="d-flex align-items-center justify-content-between border-bottom px-4 py-3">
+    <h2 class="h5 mb-0" id="wms-profile-title">个人资料</h2>
+    <button class="btn-close" type="button" id="wms-profile-close" aria-label="关闭"></button>
+  </div>
+  <div class="p-4">
+    <div id="wms-profile-status" role="status" aria-live="polite" tabindex="-1" hidden></div>
+    <form id="wms-profile-form" method="post" action="{% url 'profile' %}" hidden>
+      {% csrf_token %}
+      <input type="hidden" name="version">
+      <div class="row g-3">
+        <div class="col-sm-6"><label class="form-label" for="wms-profile-name">姓名</label><input id="wms-profile-name" class="form-control" name="full_name" autocomplete="name" maxlength="150"></div>
+        <div class="col-sm-6"><label class="form-label" for="wms-profile-phone">电话</label><input id="wms-profile-phone" class="form-control" type="tel" name="phone" autocomplete="tel" maxlength="30"></div>
+        <div class="col-12"><label class="form-label" for="wms-profile-email">邮箱</label><input id="wms-profile-email" class="form-control" name="email" type="email" autocomplete="email" maxlength="254"></div>
+        <div class="col-12" id="wms-profile-admin" hidden>
+          <label class="form-label" for="wms-profile-current">当前密码</label>
+          <input id="wms-profile-current" class="form-control" type="password" name="current_password" autocomplete="current-password" disabled>
+          <button type="button" id="wms-profile-edit-password" class="btn btn-link px-0 mt-1">修改密码</button>
+        </div>
+      </div>
+      <div class="d-flex justify-content-end mt-4"><button class="btn btn-primary" type="submit">保存</button></div>
+    </form>
+    <form id="wms-profile-password-form" method="post" action="{% url 'superadmin_password_change' %}" hidden>
+      {% csrf_token %}
+      <div class="mb-3"><label class="form-label" for="wms-profile-old-pass">当前密码</label><input id="wms-profile-old-pass" class="form-control" type="password" name="current_password" autocomplete="current-password" required></div>
+      <div class="mb-3"><label class="form-label" for="wms-profile-new-pass">新密码</label><input id="wms-profile-new-pass" class="form-control" type="password" name="new_password1" autocomplete="new-password" required></div>
+      <div class="mb-3"><label class="form-label" for="wms-profile-repeat-pass">确认新密码</label><input id="wms-profile-repeat-pass" class="form-control" type="password" name="new_password2" autocomplete="new-password" required></div>
+      <div class="d-flex justify-content-end gap-2 mt-4">
+        <button type="button" class="btn btn-outline-secondary" id="wms-profile-back">返回</button>
+        <button type="submit" class="btn btn-primary">保存密码</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+<script>
+(() => {
+    const opener = document.getElementById('wms-profile-open');
+    const dialog = document.getElementById('wms-profile-dialog');
+    const profile = document.getElementById('wms-profile-form');
+    const password = document.getElementById('wms-profile-password-form');
+    const status = document.getElementById('wms-profile-status');
+    const title = document.getElementById('wms-profile-title');
+    const admin = document.getElementById('wms-profile-admin');
+    let serial = 0;
+    let saving = false;
+
+    const showStatus = (message, kind) => {
+        status.textContent = message;
+        status.hidden = !message;
+        status.className = message ? 'alert alert-' + kind + ' mb-3' : '';
+    };
+    const showPassword = enabled => {
+        title.textContent = enabled ? '修改密码' : '个人资料';
+        profile.hidden = enabled;
+        password.hidden = !enabled;
+        if (enabled) {
+            profile.elements.current_password.value = '';
+            password.elements.current_password.focus();
+        } else {
+            password.reset();
+            profile.elements.full_name.focus();
+        }
+    };
+    const request = async (form, method) => {
+        const response = await fetch(form.action, {
+            method, credentials: 'same-origin', headers: {Accept: 'application/json'},
+            ...(method === 'POST' ? {body: new FormData(form)} : {}),
+        });
+        if (response.redirected) throw new Error('登录状态已失效，请刷新页面后重新登录。');
+        if (!response.headers.get('Content-Type')?.includes('application/json')) {
+            throw new Error('操作失败，请刷新页面后重试。');
+        }
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.message || '操作失败，请重试。');
+        return data;
+    };
+    const updateForm = values => {
+        for (const name of ['full_name', 'phone', 'email', 'version']) profile.elements[name].value = values[name];
+        admin.hidden = !values.requires_password;
+        profile.elements.current_password.disabled = !values.requires_password;
+        profile.elements.current_password.required = values.requires_password;
+        profile.elements.current_password.value = '';
+    };
+    const open = async () => {
+        if (dialog.open) return;
+        const id = ++serial;
+        profile.hidden = password.hidden = true;
+        title.textContent = '个人资料';
+        showStatus('正在读取个人资料…', 'info');
+        dialog.showModal();
+        try {
+            const values = await request(profile, 'GET');
+            if (id !== serial || !dialog.open) return;
+            updateForm(values);
+            showStatus('', 'info');
+            showPassword(false);
+        } catch (error) {
+            if (id === serial && dialog.open) showStatus(error.message, 'danger');
+        }
+    };
+    for (const form of [profile, password]) form.addEventListener('submit', async event => {
+        event.preventDefault();
+        if (saving) return;
+        saving = true;
+        const submit = form.querySelector('button[type="submit"]');
+        submit.disabled = true;
+        showStatus('', 'info');
+        try {
+            const result = await request(form, 'POST');
+            if (form === profile) updateForm(result.profile);
+            else showPassword(false);
+            showStatus(result.message, 'success');
+            status.focus();
+        } catch (error) {
+            showStatus(error.message, 'danger');
+        } finally {
+            form.elements.current_password.value = '';
+            submit.disabled = false;
+            saving = false;
+        }
+    });
+    opener.addEventListener('click', open);
+    document.getElementById('wms-profile-close').addEventListener('click', () => { if (!saving) dialog.close(); });
+    document.getElementById('wms-profile-edit-password').addEventListener('click', () => {
+        showStatus('', 'info');
+        showPassword(true);
+    });
+    document.getElementById('wms-profile-back').addEventListener('click', () => {
+        if (!saving) { showStatus('', 'info'); showPassword(false); }
+    });
+    dialog.addEventListener('cancel', event => { if (saving) event.preventDefault(); });
+    dialog.addEventListener('close', () => {
+        serial++;
+        profile.reset();
+        password.reset();
+        opener.closest('.dropdown').querySelector('[data-bs-toggle="dropdown"]')?.focus();
+    });
+    const url = new URL(location.href);
+    if (url.searchParams.get('profile') === '1') {
+        url.searchParams.delete('profile');
+        history.replaceState(history.state, '', url);
+        open();
+    }
+})();
+</script>
