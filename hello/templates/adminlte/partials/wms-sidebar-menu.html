@@ -1,0 +1,108 @@
+{% load wms_tags %}
+<style>
+    .wms-sidebar-group > summary {
+        display: flex;
+        align-items: center;
+        gap: .5rem;
+        cursor: pointer;
+        list-style: none;
+    }
+    .wms-sidebar-group > summary::-webkit-details-marker { display: none; }
+    .wms-sidebar-group-label { flex: 1; }
+    .wms-sidebar-group[open] > summary .wms-sidebar-chevron { transform: rotate(90deg); }
+    .wms-sidebar-group > ul { padding-inline-start: .85rem; }
+    @media (min-width: 992px) {
+        body.sidebar-collapse .app-sidebar:not(:hover):not(:focus-within) .wms-sidebar-group-label,
+        body.sidebar-collapse .app-sidebar:not(:hover):not(:focus-within) .wms-sidebar-chevron,
+        body.sidebar-collapse .app-sidebar:not(:hover):not(:focus-within) .wms-sidebar-group > ul { display: none; }
+    }
+</style>
+{% with warehouse=request.current_warehouse %}
+    {% wms_can request.user "view_customer_products" as can_customer_products %}
+    {% wms_can request.user "view_inbound_orders" as can_inbound %}
+    {% wms_can request.user "create_inbound_orders" as can_create_inbound %}
+    {% wms_can request.user "view_inventory_wms" as can_inventory %}
+    {% wms_can request.user "manage_users" as can_users %}
+    {% wms_can request.user "manage_roles" as can_roles %}
+    {% wms_can request.user "manage_warehouses" as can_warehouses %}
+    {% wms_can request.user "view_operation_logs" as can_operation_logs %}
+    <ul class="nav sidebar-menu flex-column" aria-label="WMS 功能">
+        {% if warehouse and can_inbound %}
+        <li class="nav-item">
+            <details class="wms-sidebar-group" id="wms-menu-inbound">
+                <summary class="nav-link" aria-label="入库">
+                    <i class="nav-icon bi bi-box-arrow-in-down" aria-hidden="true"></i>
+                    <span class="wms-sidebar-group-label">入库</span>
+                    <i class="bi bi-chevron-right wms-sidebar-chevron ms-auto" aria-hidden="true"></i>
+                </summary>
+                <ul class="nav flex-column">
+                    <li class="nav-item"><a class="nav-link" href="{% url 'inbound_list' %}"><i class="nav-icon bi bi-box-arrow-in-down" aria-hidden="true"></i><p>入库单</p></a></li>
+                    <li class="nav-item"><a class="nav-link" href="{% url 'inbound_daily_report' %}"><i class="nav-icon bi bi-graph-up" aria-hidden="true"></i><p>入库日报</p></a></li>
+                </ul>
+            </details>
+        </li>
+        {% endif %}
+        {% if warehouse and can_inventory %}
+        <li class="nav-item">
+            <details class="wms-sidebar-group" id="wms-menu-stock">
+                <summary class="nav-link" aria-label="库存">
+                    <i class="nav-icon bi bi-boxes" aria-hidden="true"></i>
+                    <span class="wms-sidebar-group-label">库存</span>
+                    <i class="bi bi-chevron-right wms-sidebar-chevron ms-auto" aria-hidden="true"></i>
+                </summary>
+                <ul class="nav flex-column">
+                    <li class="nav-item"><a class="nav-link" href="{% url 'inventory_snapshot_list' %}"><i class="nav-icon bi bi-camera" aria-hidden="true"></i><p>库存快照</p></a></li>
+                    <li class="nav-item"><a class="nav-link" href="{% url 'warehouse_visualization' %}"><i class="nav-icon bi bi-map" aria-hidden="true"></i><p>仓库可视化</p></a></li>
+                </ul>
+            </details>
+        </li>
+        {% endif %}
+        {% if can_customer_products or warehouse and can_users or warehouse and can_roles or warehouse and can_warehouses or warehouse and can_operation_logs %}
+        <li class="nav-item">
+            <details class="wms-sidebar-group" id="wms-menu-system">
+                <summary class="nav-link" aria-label="系统管理">
+                    <i class="nav-icon bi bi-gear" aria-hidden="true"></i>
+                    <span class="wms-sidebar-group-label">系统管理</span>
+                    <i class="bi bi-chevron-right wms-sidebar-chevron ms-auto" aria-hidden="true"></i>
+                </summary>
+                <ul class="nav flex-column">
+                    {% if can_customer_products %}<li class="nav-item"><a class="nav-link" href="{% url 'customer_product_list' %}"><i class="nav-icon bi bi-box-seam" aria-hidden="true"></i><p>商品管理</p></a></li>{% endif %}
+                    {% if warehouse and can_users %}<li class="nav-item"><a class="nav-link" href="{% url 'user_list' %}"><i class="nav-icon bi bi-people" aria-hidden="true"></i><p>用户</p></a></li>{% endif %}
+                    {% if warehouse and can_roles %}<li class="nav-item"><a class="nav-link" href="{% url 'role_list' %}"><i class="nav-icon bi bi-person-gear" aria-hidden="true"></i><p>角色</p></a></li>{% endif %}
+                    {% if warehouse and can_warehouses %}<li class="nav-item"><a class="nav-link" href="{% url 'warehouse_list' %}"><i class="nav-icon bi bi-buildings" aria-hidden="true"></i><p>仓库</p></a></li>{% endif %}
+                    {% if warehouse and can_operation_logs %}<li class="nav-item"><a class="nav-link" href="{% url 'operation_log_list' %}"><i class="nav-icon bi bi-journal-text" aria-hidden="true"></i><p>操作日志</p></a></li>{% endif %}
+                </ul>
+            </details>
+        </li>
+        {% endif %}
+        <li class="nav-item">
+            <details class="wms-sidebar-group" id="wms-menu-tools">
+                <summary class="nav-link" aria-label="小工具">
+                    <i class="nav-icon bi bi-tools" aria-hidden="true"></i>
+                    <span class="wms-sidebar-group-label">小工具</span>
+                    <i class="bi bi-chevron-right wms-sidebar-chevron ms-auto" aria-hidden="true"></i>
+                </summary>
+                <ul class="nav flex-column">
+                    <li class="nav-item"><a class="nav-link" href="{% url 'list_compare' %}"><i class="nav-icon bi bi-list-check" aria-hidden="true"></i><p>列表比对</p></a></li>
+                </ul>
+            </details>
+        </li>
+        {% if warehouse and can_create_inbound or warehouse and can_inbound or warehouse and can_inventory %}
+        <li class="nav-item">
+            <details class="wms-sidebar-group" id="wms-menu-other">
+                <summary class="nav-link" aria-label="其他">
+                    <i class="nav-icon bi bi-three-dots" aria-hidden="true"></i>
+                    <span class="wms-sidebar-group-label">其他</span>
+                    <i class="bi bi-chevron-right wms-sidebar-chevron ms-auto" aria-hidden="true"></i>
+                </summary>
+                <ul class="nav flex-column">
+                    {% if can_create_inbound %}<li class="nav-item"><a class="nav-link" href="{% url 'inbound_create' %}"><i class="nav-icon bi bi-plus-square" aria-hidden="true"></i><p>新建入库</p></a></li>{% endif %}
+                    {% if can_inbound %}<li class="nav-item"><a class="nav-link" href="{% url 'historical_inbound' %}"><i class="nav-icon bi bi-clock-history" aria-hidden="true"></i><p>历史入库</p></a></li>{% endif %}
+                    {% if can_inventory %}<li class="nav-item"><a class="nav-link" href="{% url 'historical_inventory' %}"><i class="nav-icon bi bi-archive" aria-hidden="true"></i><p>历史库存</p></a></li>{% endif %}
+                    {% if can_inventory %}<li class="nav-item"><a class="nav-link" href="{% url 'inventory_list' %}"><i class="nav-icon bi bi-boxes" aria-hidden="true"></i><p>库存</p></a></li>{% endif %}
+                </ul>
+            </details>
+        </li>
+        {% endif %}
+    </ul>
+{% endwith %}
