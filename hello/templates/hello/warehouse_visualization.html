@@ -97,7 +97,7 @@
           <span aria-hidden="true">ⓘ</span> 规则说明
         </button>
         {% endif %}
-        <div class="btn-group btn-group-sm" role="group" aria-label="图形缩放"><button class="btn btn-outline-secondary" type="button" data-zoom="out" aria-label="缩小">−</button><button class="btn btn-outline-secondary" type="button" data-zoom="reset">100%</button><button class="btn btn-outline-secondary" type="button" data-zoom="in" aria-label="放大">＋</button></div>
+        <div class="btn-group btn-group-sm" role="group" aria-label="图形缩放"><button class="btn btn-outline-secondary" type="button" data-zoom="out" aria-label="缩小">−</button><button class="btn btn-outline-secondary" type="button" data-zoom="reset" title="恢复默认缩放">120%</button><button class="btn btn-outline-secondary" type="button" data-zoom="in" aria-label="放大">＋</button></div>
       </div>
     </div>
     <div class="card-body svg-frame"><svg id="warehouse-plan" role="img" aria-label="仓库平面图"></svg></div>
@@ -151,7 +151,8 @@
   const labels = {empty:'空库位', normal:'正常', warning:'接近容量上限', over_capacity:'超容量或异常', unavailable:'不可用'};
   const priority = {empty:0, normal:1, warning:2, over_capacity:3};
   const expandedRacks = new Set();
-  let selectedLocation = null, zoom = 1;
+  const defaultZoom = 1.2;
+  let selectedLocation = null, zoom = defaultZoom;
 
   (data.customers || []).forEach(([id, name]) => {
     const option = document.createElement('option'); option.value = id; option.textContent = name;
@@ -395,7 +396,7 @@
     event.preventDefault();
     toggleRack(header.dataset.toggleRack, true);
   });
-  document.querySelectorAll('[data-zoom]').forEach(button=>button.addEventListener('click',()=>{zoom=button.dataset.zoom==='in'?Math.min(2,zoom+.2):button.dataset.zoom==='out'?Math.max(.6,zoom-.2):1;applyZoom();}));
+  document.querySelectorAll('[data-zoom]').forEach(button=>button.addEventListener('click',()=>{zoom=button.dataset.zoom==='in'?Math.min(2,zoom+.2):button.dataset.zoom==='out'?Math.max(.6,zoom-.2):defaultZoom;applyZoom();}));
   [customerSelect,statusSelect].forEach(input=>input.addEventListener('change',renderPlan));
   searchInput.addEventListener('input',renderPlan);
   renderPlan();

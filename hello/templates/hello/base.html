@@ -162,6 +162,7 @@
         const url = new URL(rawUrl, location.href);
         if (url.origin !== location.origin) return;
         const isHome = url.pathname === '/';
+        if (url.pathname === "{% url 'inbound_daily_report' %}") title = '入库日报';
         if (isHome) {
             url.search = '';
             url.hash = '';

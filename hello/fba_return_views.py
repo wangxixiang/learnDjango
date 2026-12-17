@@ -24,6 +24,7 @@ from hello.services.wms_permissions import has_wms_permission, require_wms_permi
 from hello.snapshot_uploads import discard_staged_upload, stage_uploaded_file, staged_upload_path
 
 TITLES = {"OUT": ("出库单", "fba_outbound"), "LABEL": ("换标单", "fba_relabel")}
+OUTBOUND_FILTER_STATUSES = ("待处理", "待拣货", "待出库", "已出库")
 SHIPPING_CHANNELS = (
     ("SPK", "客户自提"),
     ("DE-DHL", "DHL-DO"),
@@ -59,6 +60,21 @@ def _relabel_barcode_rows():
     )
 
 
+def attach_outbound_product_codes(documents):
+    item_codes = defaultdict(list)
+    ids = list(dict.fromkeys(doc.pk for doc in documents))
+    for offset in range(0, len(ids), 500):
+        rows = FBAReturnItem.objects.filter(document_id__in=ids[offset:offset + 500]).order_by("sku", "pk")
+        for document_id, sku, fnsku, new_fnsku in rows.values_list("document_id", "sku", "fnsku", "new_fnsku"):
+            item_codes[document_id].append((sku, fnsku, new_fnsku))
+    for doc in documents:
+        rows = sorted(item_codes[doc.pk], key=lambda row: (row[0].casefold(), row[0]))
+        doc.skus = list(dict.fromkeys(sku for sku, _, _ in rows if sku))
+        # Box-based dispatch uses the already applied label.
+        codes = (new if doc.method == "BOX" else old for _, old, new in rows)
+        doc.fnskus = list(dict.fromkeys(code for code in codes if code))
+
+
 @never_cache
 @require_safe
 def document_list(request, kind):
@@ -69,6 +85,9 @@ def document_list(request, kind):
     keyword = request.GET.get("q", "").strip()[:100]
     status = request.GET.get("status", "").strip()[:30]
     statuses = list(qs.order_by("source_status").values_list("source_status", flat=True).distinct())
+    if kind == "OUT":
+        # Always show the standard choices, even in a warehouse with no matching orders.
+        statuses = list(dict.fromkeys((*OUTBOUND_FILTER_STATUSES, *(s for s in statuses if s))))
     if keyword:
         qs = qs.filter(Q(code__icontains=keyword) | Q(source_customer__icontains=keyword)
                        | Q(customer__name__icontains=keyword) | Q(items__sku__icontains=keyword)
@@ -136,17 +155,8 @@ def document_list(request, kind):
     page = Paginator(qs.order_by("-source_created_at", "-pk"), 25).get_page(request.GET.get("page"))
     if kind == "OUT":
         documents = list(page.object_list)
-        item_codes = defaultdict(list)
-        for document_id, sku, fnsku, new_fnsku in FBAReturnItem.objects.filter(
-            document_id__in=[doc.pk for doc in documents]
-        ).order_by("sku", "pk").values_list("document_id", "sku", "fnsku", "new_fnsku"):
-            item_codes[document_id].append((sku, fnsku, new_fnsku))
+        attach_outbound_product_codes(documents)
         for doc in documents:
-            rows = sorted(item_codes[doc.pk], key=lambda row: (row[0].casefold(), row[0]))
-            doc.skus = list(dict.fromkeys(sku for sku, _, _ in rows if sku))
-            # Box-based dispatch uses the already applied label; pending new labels remain in 新条码.
-            codes = (new if doc.method == "BOX" else old for _, old, new in rows)
-            doc.fnskus = list(dict.fromkeys(code for code in codes if code))
             doc.shipping_display = SHIPPING_ALIASES.get(_channel_key(doc.shipping_service), ("", doc.shipping_service))[1]
         # For box-based dispatch, new_fnsku is the existing label on the packed goods.
         fnsku_ids = [doc.pk for doc in documents if doc.method == "FNSKU"]

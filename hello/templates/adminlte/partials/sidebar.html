@@ -1,10 +1,38 @@
 {% load static i18n wms_tags %}
-<aside class="app-sidebar {{ adminlte.classes_sidebar }}"{% if adminlte.sidebar_theme == 'dark' %} data-bs-theme="dark"{% endif %}>
+<style>
+    .app-sidebar.xi-sidebar {
+        --lte-sidebar-bg: #f2f7fd;
+        --lte-sidebar-color: #314760;
+        --lte-sidebar-hover-bg: #e6effc;
+        --lte-sidebar-hover-color: #18395f;
+        --lte-sidebar-active-bg: #dceafe;
+        --lte-sidebar-active-color: #153b70;
+        background-color: var(--lte-sidebar-bg) !important;
+        border-inline-end: 1px solid #dce6f3;
+    }
+    .xi-sidebar .sidebar-brand { border-bottom-color: #dce6f3; }
+    .xi-sidebar .sidebar-brand .brand-link { color: #17314f; font-weight: 600; }
+    .xi-sidebar .sidebar-menu .nav-link { color: var(--lte-sidebar-color); }
+    .xi-sidebar .sidebar-menu .nav-link .nav-icon { color: #48678b; }
+    .xi-sidebar .sidebar-menu .nav-link:hover,
+    .xi-sidebar .sidebar-menu .nav-link:focus-visible {
+        color: var(--lte-sidebar-hover-color);
+        background-color: var(--lte-sidebar-hover-bg);
+    }
+    .xi-sidebar .sidebar-menu .nav-link.active,
+    .xi-sidebar .sidebar-menu .nav-link[aria-current="page"] {
+        color: var(--lte-sidebar-active-color);
+        background-color: var(--lte-sidebar-active-bg);
+    }
+    .xi-sidebar .sidebar-menu .nav-link:focus-visible {
+        outline: 2px solid #4878b5;
+        outline-offset: -2px;
+    }
+</style>
+<aside class="app-sidebar xi-sidebar {{ adminlte.classes_sidebar }}" data-bs-theme="light">
     <div class="sidebar-brand {{ adminlte.classes_brand }}">
         <a href="/" class="brand-link">
-            {% if adminlte.logo_img %}
-                <img src="{% static adminlte.logo_img %}" alt="{{ adminlte.logo_img_alt }}" class="{{ adminlte.logo_img_class }}">
-            {% endif %}
+            <img src="{% static 'hello/xi-wms-mark.svg' %}" alt="" class="brand-image" width="34" height="34">
             <span class="brand-text {{ adminlte.classes_brand_text }}">{{ adminlte.logo_alt_text|default:"AdminLTE 4" }}</span>
         </a>
     </div>

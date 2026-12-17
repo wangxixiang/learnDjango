@@ -1,7 +1,7 @@
 from django.urls import path
 from django.views.generic import TemplateView
 
-from . import account_views, fba_return_views, management_views, product_views, views
+from . import account_views, fba_return_views, management_views, outbound_daily_views, product_views, views
 
 
 urlpatterns = [
@@ -58,6 +58,7 @@ urlpatterns = [
     path("products/", product_views.product_list, name="customer_product_list"),
     path("products/import/", product_views.product_import, name="customer_product_import"),
     path("products/lingxing-preview/", product_views.lingxing_sku_preview, name="lingxing_sku_preview"),
+    path("outbound/fba/daily/", outbound_daily_views.outbound_daily_report, name="fba_outbound_daily"),
     path("outbound/fba/", fba_return_views.document_list, {"kind": "OUT"}, name="fba_outbound_list"),
     path("outbound/fba/import/", fba_return_views.document_import, {"kind": "OUT"}, name="fba_outbound_import"),
     path("outbound/fba/<int:pk>/", fba_return_views.document_detail, {"kind": "OUT"}, name="fba_outbound_detail"),

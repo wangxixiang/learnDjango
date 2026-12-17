@@ -76,6 +76,23 @@ class FBAReturnImportTests(TestCase):
     def confirm(self, base, preview):
         return self.client.post(reverse(base + "_import"), {"action": "confirm", "token": preview.context["token"]})
 
+    def test_outbound_status_choices_include_absent_states_but_do_not_change_relabel_choices(self):
+        names = ["待处理", "待拣货", "待出库", "已出库"]
+        url = reverse("fba_outbound_list")
+        empty = self.client.get(url)
+        self.assertEqual(empty.context["statuses"], names)
+        for name in names:
+            self.assertContains(empty, f">{name}</option>")
+        pre = self.preview("fba_outbound", outbound())
+        self.assertEqual(self.confirm("fba_outbound", pre).status_code, 302)
+        for name in names:
+            with self.subTest(status=name):
+                result = self.client.get(url, {"status": name})
+                self.assertEqual(result.context["page_obj"].paginator.count, int(name == "待出库"))
+        preview = self.preview("fba_relabel", relabel())
+        self.assertEqual(self.confirm("fba_relabel", preview).status_code, 302)
+        self.assertEqual(self.client.get(reverse("fba_relabel_list")).context["statuses"], ["已处理"])
+
     def test_import_both_and_cross_link_without_double_count_or_stock_change(self):
         pre = self.preview("fba_outbound", outbound())
         self.assertContains(pre, "确认导入")

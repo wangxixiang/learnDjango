@@ -1,0 +1,12 @@
+<div class="col">
+  <div class="card h-100">
+    <div class="card-body">
+      <div class="text-body-secondary">{{ label }}</div>
+      {% if pending %}
+        <div class="fs-3 fw-semibold text-body-secondary" aria-label="暂无数据">—</div>
+      {% else %}
+        <div class="fs-3 fw-semibold">{{ value|default_if_none:"—" }}</div>
+      {% endif %}
+    </div>
+  </div>
+</div>

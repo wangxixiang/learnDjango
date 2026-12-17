@@ -119,39 +119,5 @@
 
   </section>
 </div>
-<script>
-(() => {
-  const copyToClipboard = async text => {
-    if (navigator.clipboard && window.isSecureContext) {
-      await navigator.clipboard.writeText(text);
-      return;
-    }
-    const textarea = document.createElement('textarea');
-    textarea.value = text;
-    textarea.setAttribute('readonly', '');
-    textarea.style.position = 'fixed';
-    textarea.style.opacity = '0';
-    document.body.append(textarea);
-    textarea.select();
-    const copied = document.execCommand('copy');
-    textarea.remove();
-    if (!copied) throw new Error('Clipboard copy failed');
-  };
-
-  document.addEventListener('click', async event => {
-    const button = event.target.closest('[data-copy-text], [data-copy-target]');
-    if (!button || button.disabled) return;
-    const target = button.dataset.copyTarget && document.getElementById(button.dataset.copyTarget);
-    const text = target ? target.value : button.dataset.copyText;
-    const original = button.innerHTML;
-    try {
-      await copyToClipboard(text || '');
-      button.textContent = '已复制';
-    } catch (_) {
-      button.textContent = '复制失败';
-    }
-    window.setTimeout(() => { button.innerHTML = original; }, 1200);
-  });
-})();
-</script>
+{% include "hello/report_clipboard.html" %}
 {% endblock %}

@@ -157,7 +157,7 @@ ADMINLTE = {
     "sidebar_docs_url": None,
     "title": "WMS",
     "logo": "WMS",
-    "logo_alt_text": "WMS",
+    "logo_alt_text": "XI WMS",
     "menu": [
         {
             "text": "首页",

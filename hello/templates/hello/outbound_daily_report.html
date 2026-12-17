@@ -1,0 +1,69 @@
+{% extends "hello/base.html" %}
+{% load tz %}
+{% block title %}出库日报{% endblock %}
+{% block page_title %}出库日报{% endblock %}
+{% block content %}
+<style>
+  @media (min-width: 1400px) { .outbound-report-summary > .col { flex: 0 0 auto; width: 12.5%; } }
+</style>
+<div class="container-fluid">
+  <div class="card mb-3">
+    <div class="card-body">
+      <form method="get" action="{{ base }}" class="row g-2 align-items-end">
+        {% if flag %}<input type="hidden" name="wms_tab" value="1">{% endif %}
+        <div class="col-6 col-lg"><label for="report-start" class="form-label">开始日期</label><input id="report-start" class="form-control" type="date" name="start" value="{{ start }}" required></div>
+        <div class="col-6 col-lg"><label for="report-end" class="form-label">结束日期</label><input id="report-end" class="form-control" type="date" name="end" value="{{ end }}" required></div>
+        <div class="col-12 col-md-4 col-lg"><label for="report-customer" class="form-label">客户</label><select class="form-select" id="report-customer" name="customer">
+          <option value="">全部</option>{% for value, name, code in customers %}<option value="{{ value }}"{% if value == customer %} selected{% endif %}>{{ name }}（{{ code }}）</option>{% endfor %}
+        </select></div>
+        <div class="col-6 col-md-4 col-lg"><label class="form-label" for="report-method">出库方式</label><select class="form-select" id="report-method" name="method">
+          <option value="">全部</option>{% for value, label in methods %}<option value="{{ value }}"{% if value == method %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select></div>
+        <div class="col-6 col-md-4 col-lg"><label class="form-label" for="report-channel">物流渠道</label><select class="form-select" id="report-channel" name="channel">
+          <option value="">全部</option>{% for value, label in channels %}<option value="{{ value }}"{% if value == channel %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select></div>
+        <div class="col-auto"><button type="submit" class="btn btn-primary">搜索</button> <a class="btn btn-outline-secondary" data-wms-same-tab href="{{ reset_url }}">重置</a></div>
+      </form>
+      {% if date_error %}<p class="alert alert-warning mt-3 mb-0">{{ date_error }} 当前显示今天。</p>{% endif %}
+      <p class="text-body-secondary small mt-3 mb-0">德国时间 · 最近一次出库导入：{% if last_import %}{{ last_import|timezone:"Europe/Berlin"|date:"Y-m-d H:i" }}{% else %}暂无{% endif %}</p>
+    </div>
+  </div>
+
+  <section class="mb-4" aria-labelledby="outbound-overview-heading">
+    <div class="d-flex flex-wrap align-items-baseline gap-2 mb-3">
+      <h2 class="h5 mb-0" id="outbound-overview-heading">当日操作概况</h2>
+      <span class="small text-body-secondary">{{ start }} 至 {{ end }}</span>
+    </div>
+    <div class="row row-cols-2 row-cols-md-4 g-3 outbound-report-summary">
+      {% include "hello/outbound_report_summary_card.html" with label="开始处理单数" value=started.orders only %}
+      {% include "hello/outbound_report_summary_card.html" with label="开始处理件数" value=started.pieces only %}
+      {% include "hello/outbound_report_summary_card.html" with label="贴箱标单数" pending=True only %}
+      {% include "hello/outbound_report_summary_card.html" with label="贴箱标件数" pending=True only %}
+      {% include "hello/outbound_report_summary_card.html" with label="贴箱标箱数" pending=True only %}
+      {% include "hello/outbound_report_summary_card.html" with label="出库单数" value=shipped.orders only %}
+      {% include "hello/outbound_report_summary_card.html" with label="出库件数" value=shipped.pieces only %}
+      {% if shipped.orders %}
+        {% include "hello/outbound_report_summary_card.html" with label="出库箱数" value=shipped.boxes only %}
+      {% else %}
+        {% include "hello/outbound_report_summary_card.html" with label="出库箱数" value=0 only %}
+      {% endif %}
+    </div>
+    {% if shipped.missing_boxes %}<p class="small text-warning mt-2 mb-0">有 {{ shipped.missing_boxes }} 单未提供箱数，未计入箱数合计。</p>{% endif %}
+  </section>
+
+  {% for section in sections %}
+  <section class="card mb-3" id="{{ section.id }}" aria-labelledby="{{ section.id }}-heading">
+    <div class="card-header">
+      <div class="d-flex align-items-center gap-2 flex-wrap mb-1">
+        <h2 class="h5 mb-0" id="{{ section.id }}-heading">{{ section.title }}{% if section.mode != "labels" and section.mode != "labels_pending" %}（共 {{ section.orders|length }} 单）{% endif %}</h2>
+        <button class="btn btn-outline-secondary btn-sm" type="button" data-copy-target="{{ section.id }}-order-codes"{% if not section.copy_codes %} disabled{% endif %}><i class="bi bi-clipboard me-1" aria-hidden="true"></i>复制全部单号</button>
+      </div>
+      <p class="small text-body-secondary mb-0">{% if section.mode == "shipped" %}{{ start }} 至 {{ end }} · 按德国当地实际出库时间{% elif section.mode == "started" %}{{ start }} 至 {{ end }} · 按德国当地提交时间{% elif section.mode == "labels" %}暂未接入贴箱标数据{% elif section.mode == "labels_pending" %}暂未接入待贴箱标数据{% else %}当前状态 · 旧单也显示{% endif %}</p>
+    </div>
+    <textarea id="{{ section.id }}-order-codes" class="d-none" aria-hidden="true" readonly>{{ section.copy_codes }}</textarea>
+    {% include "hello/outbound_report_orders.html" with orders=section.orders flag=flag mode=section.mode only %}
+  </section>
+  {% endfor %}
+</div>
+{% include "hello/report_clipboard.html" %}
+{% endblock %}

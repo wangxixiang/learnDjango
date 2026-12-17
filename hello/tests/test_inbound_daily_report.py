@@ -35,6 +35,18 @@ class InboundDailyReportTest(TestCase):
         self.warehouse = self.make_warehouse("REPORT-WH", "Report warehouse")
         grant_wms_access(self.user, self.warehouse, "view_inbound_orders")
 
+    def test_all_exception_rows_are_rendered_even_with_old_page_parameter(self):
+        day = "2026-07-04"
+        timestamp = self.local_time(2026, 7, 4)
+        for i in range(24):
+            self.make_order(f"FULL-{i:02}", InboundStatus.SIGNED, timestamp,
+                            [(5, 0, 0)])
+        res = self.client.get(reverse("inbound_daily_report"), {"start_date": day, "end_date": day, "page": 2})
+        self.assertEqual(res.context["missing_count"], 24)
+        self.assertEqual(res.context["mismatch_count"], 24)
+        self.assertContains(res, 'data-copy-text="FULL-00"', count=2)
+        self.assertContains(res, 'data-copy-text="FULL-23"', count=2)
+
     @staticmethod
     def make_warehouse(code, name):
         return Warehouse.objects.create(

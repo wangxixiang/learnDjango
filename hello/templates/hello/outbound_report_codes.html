@@ -1,0 +1,5 @@
+{% if codes|length > 1 %}
+<details><summary>{{ codes.0 }} <span class="text-body-secondary small">+{{ codes|length|add:"-1" }}</span></summary>
+  {% for code in codes|slice:"1:" %}<div class="ps-3">{{ code }}</div>{% endfor %}
+</details>
+{% else %}{{ codes.0|default:"—" }}{% endif %}
