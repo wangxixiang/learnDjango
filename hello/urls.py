@@ -1,7 +1,7 @@
 from django.urls import path
 from django.views.generic import TemplateView
 
-from . import account_views, management_views, product_views, views
+from . import account_views, fba_return_views, management_views, product_views, views
 
 
 urlpatterns = [
@@ -54,7 +54,15 @@ urlpatterns = [
     path("inventory/snapshots/", views.inventory_snapshot_list, name="inventory_snapshot_list"),
     path("inventory/snapshots/import/", views.inventory_snapshot_import, name="inventory_snapshot_import"),
     path("inventory/snapshots/<int:snapshot_id>/", views.inventory_snapshot_detail, name="inventory_snapshot_detail"),
+    path("customers/", product_views.customer_directory, name="customer_directory"),
     path("products/", product_views.product_list, name="customer_product_list"),
     path("products/import/", product_views.product_import, name="customer_product_import"),
+    path("products/lingxing-preview/", product_views.lingxing_sku_preview, name="lingxing_sku_preview"),
+    path("outbound/fba/", fba_return_views.document_list, {"kind": "OUT"}, name="fba_outbound_list"),
+    path("outbound/fba/import/", fba_return_views.document_import, {"kind": "OUT"}, name="fba_outbound_import"),
+    path("outbound/fba/<int:pk>/", fba_return_views.document_detail, {"kind": "OUT"}, name="fba_outbound_detail"),
+    path("outbound/relabel/", fba_return_views.document_list, {"kind": "LABEL"}, name="fba_relabel_list"),
+    path("outbound/relabel/import/", fba_return_views.document_import, {"kind": "LABEL"}, name="fba_relabel_import"),
+    path("outbound/relabel/<int:pk>/", fba_return_views.document_detail, {"kind": "LABEL"}, name="fba_relabel_detail"),
     path("tools/list-compare/", TemplateView.as_view(template_name="hello/list_compare.html"), name="list_compare"),
 ]

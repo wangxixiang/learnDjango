@@ -18,6 +18,12 @@
     <div class="col-12 col-md-3"><label class="form-label" for="customer">客户</label><select class="form-select" id="customer" name="customer"><option value="">全部客户</option>{% for customer in customers %}<option value="{{ customer.pk }}" {% if customer.pk|stringformat:"s" == customer_id %}selected{% endif %}>{{ customer.code|default:customer.name }} — {{ customer.name }}</option>{% endfor %}</select></div>
     <div class="col-12 col-md-5 d-flex gap-2 justify-content-md-end"><button class="btn btn-primary" type="submit">搜索</button><a class="btn btn-outline-secondary" data-wms-product-list-link href="{% url 'customer_product_list' %}">重置</a>{% if can_manage %}<a class="btn btn-primary" href="{% url 'customer_product_import' %}"><i class="bi bi-upload me-1"></i>导入产品</a>{% endif %}</div>
   </form></div></div>
+  {% if can_preview_lingxing %}
+  <form method="post" action="{% url 'lingxing_sku_preview' %}{% if request.GET.wms_tab %}?wms_tab=1{% endif %}" class="mb-3">
+    {% csrf_token %}
+    <button class="btn btn-outline-primary" type="submit">从领星拉取 SKU（预览）</button>
+  </form>
+  {% endif %}
   <div class="card"><div class="card-header d-flex justify-content-between align-items-center"><h2 class="h5 mb-0">商品列表</h2><a class="btn btn-sm btn-outline-secondary" data-wms-product-list-link href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page={{ page_obj.number }}" title="刷新" aria-label="刷新"><i class="bi bi-arrow-clockwise"></i></a></div>
   <div class="table-responsive customer-product-table-scroll{% if page_obj.object_list|length > 10 %} has-more-than-ten{% endif %}"><table class="table table-striped table-hover align-middle mb-0"><thead><tr><th>SKU</th><th>商品名称</th><th>FNSKU</th><th>客户</th><th class="text-end text-nowrap" title="当前仓库最新库存快照的未装箱库存，去重后求和">可用库存（件）</th><th class="text-end text-nowrap" title="最近 7 天首次导入且仍预计到货的入库件数">在途库存（件）</th><th>OMS 尺寸（cm）</th><th>WMS 尺寸（cm）</th><th>OMS 重量（kg）</th><th>WMS 重量（kg）</th><th>最后修改时间</th><th>完整信息</th></tr></thead><tbody>
   {% for item in page_obj %}<tr><td>{{ item.customer_sku }}</td><td>{{ item.name }}</td><td>{% with fnskus=item.fnskus.all %}{% if fnskus|length > 1 %}

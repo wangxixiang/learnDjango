@@ -1,0 +1,47 @@
+{% extends "hello/base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block content_header %}{% endblock %}
+{% block content %}
+<div class="container-fluid py-3">
+  {% for message in messages %}<div class="alert alert-{{ message.tags|default:'info' }}">{{ message }}</div>{% endfor %}
+  <div class="card">
+    <div class="card-header d-flex flex-wrap gap-2 justify-content-between align-items-center">
+      <div><h1 class="h5 mb-0">{{ title }}</h1><span class="text-body-secondary small">FBA 退货 · {{ warehouse.code }}</span></div>
+      {% if can_import %}<a class="btn btn-primary" href="{{ import_url }}">导入领星 Excel</a>{% endif %}
+    </div>
+    <div class="card-body">
+      <form method="get" class="row g-2 align-items-end">
+        {% if flag %}<input type="hidden" name="wms_tab" value="1">{% endif %}
+        <div class="col-sm-6 col-lg-5"><label class="form-label" for="fba-q">搜索</label><input id="fba-q" name="q" class="form-control" value="{{ q }}" placeholder="单号、客户、SKU、FNSKU 或跟踪号"></div>
+        <div class="col-sm-3"><label class="form-label" for="fba-status">领星状态</label><select id="fba-status" name="status" class="form-select"><option value="">全部</option>{% for s in statuses %}<option {% if s == status %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></div>
+        {% if kind == "OUT" %}
+        <div class="col-sm-3 col-lg-2"><label class="form-label" for="fba-relabel">是否换标</label><select id="fba-relabel" name="relabel" class="form-select"><option value="">全部</option><option value="yes"{% if relabel == "yes" %} selected{% endif %}>需要</option><option value="no"{% if relabel == "no" %} selected{% endif %}>不需要</option></select></div>
+        {% endif %}
+        <div class="col-auto"><button type="submit" class="btn btn-primary">搜索</button> <a class="btn btn-outline-secondary" data-wms-same-tab href="{{ list_url }}">重置</a></div>
+      </form>
+    </div>
+    <div class="table-responsive">
+      <table class="table table-striped table-hover align-middle mb-0">
+        <thead><tr><th scope="col">单号</th><th scope="col">客户</th>{% if kind == "OUT" %}<th scope="col">SKU</th>{% endif %}<th scope="col">方式</th><th scope="col">领星状态</th><th scope="col">总件数</th><th scope="col">总箱数</th><th scope="col">领星创建时间</th>{% if kind == "OUT" %}<th scope="col">物流跟踪号</th><th scope="col">换标</th><th scope="col">新条码</th>{% endif %}</tr></thead>
+        <tbody>
+          {% for item in page_obj %}
+          <tr><td class="text-nowrap"><a data-wms-same-tab href="{% url detail_route item.pk %}{{ flag }}">{{ item.code }}</a></td><td>{{ item.customer.name }}</td>{% if kind == "OUT" %}<td class="text-nowrap">{% if item.skus|length > 1 %}<details><summary>{{ item.skus.0 }} <span class="text-body-secondary small">+{{ item.skus|length|add:"-1" }}</span></summary>{% for sku in item.skus|slice:"1:" %}<div class="ps-3">{{ sku }}</div>{% endfor %}</details>{% else %}{{ item.skus.0|default:"—" }}{% endif %}</td>{% endif %}<td>{{ item.get_method_display }}</td><td>{{ item.source_status }}</td><td>{{ item.item_count }}{% if kind == "LABEL" and item.forecast_count is not None %} / {{ item.forecast_count }}（预报）{% endif %}</td><td>{{ item.box_count|default_if_none:"—" }}</td><td class="text-nowrap">{{ item.source_created_at|date:"Y-m-d H:i:s" }}</td>{% if kind == "OUT" %}<td>{{ item.tracking_no|default:"—" }}</td><td class="text-nowrap">{% if item.new_barcodes %}需要{% endif %}</td><td>{{ item.new_barcodes|join:"、" }}</td>{% endif %}</tr>
+          {% empty %}
+          <tr><td colspan="{% if kind == 'OUT' %}11{% else %}7{% endif %}" class="text-center text-body-secondary py-4">没有找到{{ title }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="card-footer d-flex justify-content-between">
+      <span>共 {{ page_obj.paginator.count }} 单</span>
+      {% if page_obj.has_other_pages %}
+      <nav class="d-flex gap-2 align-items-center" aria-label="单据分页">
+        {% if page_obj.has_previous %}<a class="btn btn-sm btn-outline-secondary" data-wms-same-tab href="?{% if params %}{{ params }}&amp;{% endif %}page={{ page_obj.previous_page_number }}">上一页</a>{% endif %}
+        <span>{{ page_obj.number }} / {{ page_obj.paginator.num_pages }}</span>
+        {% if page_obj.has_next %}<a class="btn btn-sm btn-outline-secondary" data-wms-same-tab href="?{% if params %}{{ params }}&amp;{% endif %}page={{ page_obj.next_page_number }}">下一页</a>{% endif %}
+      </nav>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}

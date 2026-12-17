@@ -20,6 +20,7 @@
 {% with warehouse=request.current_warehouse %}
     {% wms_can request.user "view_customer_products" as can_customer_products %}
     {% wms_can request.user "view_inbound_orders" as can_inbound %}
+    {% wms_can request.user "view_outbound_orders" as can_outbound %}
     {% wms_can request.user "create_inbound_orders" as can_create_inbound %}
     {% wms_can request.user "view_inventory_wms" as can_inventory %}
     {% wms_can request.user "manage_users" as can_users %}
@@ -42,6 +43,22 @@
             </details>
         </li>
         {% endif %}
+        {% if warehouse and can_outbound %}
+        <li class="nav-item">
+            <details class="wms-sidebar-group" id="wms-menu-outbound"{% if "fba_outbound" in request.resolver_match.url_name or "fba_relabel" in request.resolver_match.url_name %} open{% endif %}>
+                <summary class="nav-link" aria-label="出库">
+                    <i class="nav-icon bi bi-box-arrow-up" aria-hidden="true"></i>
+                    <span class="wms-sidebar-group-label">出库</span>
+                    <i class="bi bi-chevron-right wms-sidebar-chevron ms-auto" aria-hidden="true"></i>
+                </summary>
+                <ul class="nav flex-column">
+                    <li class="nav-item"><a class="nav-link" href="{% url 'fba_outbound_list' %}"><i class="nav-icon bi bi-truck" aria-hidden="true"></i><p>出库单</p></a></li>
+                    <li class="nav-item"><a class="nav-link" href="{% url 'fba_relabel_list' %}"><i class="nav-icon bi bi-upc-scan" aria-hidden="true"></i><p>换标单</p></a></li>
+                </ul>
+            </details>
+        </li>
+        {% endif %}
+
         {% if warehouse and can_inventory %}
         <li class="nav-item">
             <details class="wms-sidebar-group" id="wms-menu-stock">
@@ -57,7 +74,7 @@
             </details>
         </li>
         {% endif %}
-        {% if can_customer_products or warehouse and can_users or warehouse and can_roles or warehouse and can_warehouses or warehouse and can_operation_logs %}
+        {% if can_customer_products or can_users or warehouse and can_roles or warehouse and can_warehouses or warehouse and can_operation_logs %}
         <li class="nav-item">
             <details class="wms-sidebar-group" id="wms-menu-system">
                 <summary class="nav-link" aria-label="系统管理">
@@ -67,6 +84,7 @@
                 </summary>
                 <ul class="nav flex-column">
                     {% if can_customer_products %}<li class="nav-item"><a class="nav-link" href="{% url 'customer_product_list' %}"><i class="nav-icon bi bi-box-seam" aria-hidden="true"></i><p>商品管理</p></a></li>{% endif %}
+                    {% if can_customer_products or can_users %}<li class="nav-item"><a class="nav-link" href="{% url 'customer_directory' %}"><i class="nav-icon bi bi-person-vcard" aria-hidden="true"></i><p>客户</p></a></li>{% endif %}
                     {% if warehouse and can_users %}<li class="nav-item"><a class="nav-link" href="{% url 'user_list' %}"><i class="nav-icon bi bi-people" aria-hidden="true"></i><p>用户</p></a></li>{% endif %}
                     {% if warehouse and can_roles %}<li class="nav-item"><a class="nav-link" href="{% url 'role_list' %}"><i class="nav-icon bi bi-person-gear" aria-hidden="true"></i><p>角色</p></a></li>{% endif %}
                     {% if warehouse and can_warehouses %}<li class="nav-item"><a class="nav-link" href="{% url 'warehouse_list' %}"><i class="nav-icon bi bi-buildings" aria-hidden="true"></i><p>仓库</p></a></li>{% endif %}

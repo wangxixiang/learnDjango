@@ -71,12 +71,13 @@ def _col(ref):
 def _rich(node):
     return "".join(t.text or "" for t in node.findall(f".//{{{MAIN}}}t"))
 
-def _worksheet_rows(archive):
+def _worksheet_rows(archive, sheet_name=None):
     try:
         workbook = ET.fromstring(archive.read("xl/workbook.xml"))
         rels = ET.fromstring(archive.read("xl/_rels/workbook.xml.rels"))
         relmap = {item.attrib["Id"]: item.attrib["Target"] for item in rels.findall(f"{{{PKG_REL}}}Relationship")}
-        sheet = workbook.find(f"{{{MAIN}}}sheets/{{{MAIN}}}sheet")
+        sheets = workbook.findall(f"{{{MAIN}}}sheets/{{{MAIN}}}sheet")
+        sheet = next((item for item in sheets if sheet_name is None or item.get("name") == sheet_name), None)
         if sheet is None: raise ProductImportError("工作簿中没有工作表")
         target = relmap[sheet.attrib[f"{{{DOC_REL}}}id"]]
         path = target.lstrip("/") if target.startswith("/") else (target if target.startswith("xl/") else str(PurePosixPath("xl") / target))

@@ -1,0 +1,53 @@
+{% extends "hello/base.html" %}
+{% block title %}{{ doc.code }}{% endblock %}
+{% block content_header %}{% endblock %}
+{% block content %}
+<div class="container-fluid py-3">
+  <div class="d-flex justify-content-between align-items-start mb-3"><div><h1 class="h4 mb-1">{{ doc.code }} <span class="badge text-bg-secondary">{{ doc.source_status }}</span></h1><p class="mb-0 text-body-secondary">领星 FBA {{ title }} · {{ doc.get_method_display }}</p></div><a class="btn btn-outline-secondary" data-wms-same-tab href="{{ list_url }}">返回{{ title }}列表</a></div>
+  <div class="card mb-3"><div class="card-header">基本信息</div><div class="card-body">
+    <dl class="row mb-0">
+      <dt class="col-sm-3">仓库</dt><dd class="col-sm-9">{{ warehouse.code }} · {{ warehouse.name }}</dd>
+      <dt class="col-sm-3">客户</dt><dd class="col-sm-9">{{ doc.source_customer }}</dd>
+      <dt class="col-sm-3">领星创建时间</dt><dd class="col-sm-9">{{ doc.source_created_at|date:"Y-m-d H:i:s" }}</dd>
+      {% if doc.submitted_at %}<dt class="col-sm-3">提交时间</dt><dd class="col-sm-9">{{ doc.submitted_at|date:"Y-m-d H:i:s" }}</dd>{% endif %}
+      {% if doc.processing_started_at %}<dt class="col-sm-3">开始处理</dt><dd class="col-sm-9">{{ doc.processing_started_at|date:"Y-m-d H:i:s" }}</dd>{% endif %}
+      {% if doc.picked_at %}<dt class="col-sm-3">拣货时间</dt><dd class="col-sm-9">{{ doc.picked_at|date:"Y-m-d H:i:s" }}</dd>{% endif %}
+      {% if doc.completed_at %}<dt class="col-sm-3">处理完成</dt><dd class="col-sm-9">{{ doc.completed_at|date:"Y-m-d H:i:s" }}</dd>{% endif %}
+      {% if doc.shipped_at %}<dt class="col-sm-3">出库时间</dt><dd class="col-sm-9">{{ doc.shipped_at|date:"Y-m-d H:i:s" }}</dd>{% endif %}
+      {% if doc.cancelled_at %}<dt class="col-sm-3">取消时间</dt><dd class="col-sm-9">{{ doc.cancelled_at|date:"Y-m-d H:i:s" }}</dd>{% endif %}
+      <dt class="col-sm-3">总件数 / 总箱数</dt><dd class="col-sm-9">{{ doc.item_count }} 件 / {{ doc.box_count|default_if_none:"—" }} 箱{% if doc.forecast_count is not None %}（预报 {{ doc.forecast_count }} 件）{% endif %}</dd>
+      {% if kind == "OUT" %}<dt class="col-sm-3">FBA 货件 / 参考单号</dt><dd class="col-sm-9">{{ doc.shipment_id|default:"—" }} / {{ doc.reference_no|default:"—" }}</dd>
+      <dt class="col-sm-3">物流渠道 / 跟踪号</dt><dd class="col-sm-9">{{ doc.shipping_service|default:"—" }} / {{ doc.tracking_no|default:"—" }}</dd>{% endif %}
+      {% if doc.remark %}<dt class="col-sm-3">备注</dt><dd class="col-sm-9">{{ doc.remark }}</dd>{% endif %}
+      <dt class="col-sm-3">导入文件</dt><dd class="col-sm-9 text-break">{{ doc.last_batch.filename }} · {{ doc.last_batch.created_at|date:"Y-m-d H:i:s" }}</dd>
+    </dl>
+  </div></div>
+  {% if doc.parcels %}
+  <div class="card mb-3"><div class="card-header">物流包裹（领星导出值，不是单箱尺寸）</div>
+    <div class="table-responsive"><table class="table mb-0"><thead><tr><th>承运商</th><th>子跟踪号</th><th>包裹尺寸</th><th>包裹重量</th></tr></thead><tbody>
+      {% for p in doc.parcels %}<tr><td>{{ p.carrier|default:"—" }}</td><td>{{ p.tracking|default:"—" }}</td><td>{{ p.size|default:"—" }}</td><td>{{ p.weight|default:"—" }}</td></tr>{% endfor %}
+    </tbody></table></div></div>
+  {% endif %}
+  <div class="card mb-3"><div class="card-header">商品明细</div>
+    <div class="table-responsive"><table class="table table-sm mb-0"><thead><tr><th>SKU</th><th>商品名称</th><th>原 FNSKU</th><th>新 FNSKU / 条码</th><th>数量</th><th>本地商品</th></tr></thead><tbody>
+      {% for line in items %}<tr><td>{{ line.sku|default:"—" }}</td><td>{{ line.name|default:"—" }}</td><td>{{ line.fnsku|default:"—" }}</td><td>{{ line.new_fnsku|default:"—" }}</td><td>{{ line.quantity }}</td><td>{% if line.product_id %}已匹配{% else %}未匹配{% endif %}</td></tr>
+      {% empty %}<tr><td colspan="6" class="text-body-secondary">源文件没有商品明细。</td></tr>{% endfor %}
+    </tbody></table></div></div>
+  <div class="card mb-3"><div class="card-header">装箱明细{% if boxes %} · {{ totals.boxes }} 箱、{{ totals.items }} 件{% endif %}</div>
+    <div class="card-body">
+      {% for box in boxes %}
+      <details class="border rounded p-2 mb-2">
+        <summary>{{ box.code }} · {{ box.count }} 箱 · {{ box.size|default:"—" }} · {{ box.weight|default:"—" }}</summary>
+        {% if box.links %}<p class="mt-2 mb-1">{% if kind == "OUT" %}来源换标单：{% else %}引用出库单：{% endif %}
+          {% for link in box.links %}<a data-wms-same-tab href="{{ link.url }}">{{ link.code }}</a>（{{ link.count }} 箱，{{ link.status }}）{% if not forloop.last %}、{% endif %}{% endfor %}
+        </p>{% elif box.has_ambiguous_source %}<p class="text-warning mt-2">同一箱型找到多张来源单，未自动关联。</p>{% elif doc.method == "BOX" %}<p class="text-body-secondary mt-2">还未匹配同仓同客户的换标单。</p>{% endif %}
+        <div class="table-responsive mt-2"><table class="table table-sm mb-0"><thead><tr><th>SKU</th><th>名称</th><th>原 FNSKU</th><th>新 FNSKU / 条码</th><th>每箱件数</th></tr></thead><tbody>
+        {% for line in box.items.all %}<tr><td>{{ line.sku|default:"—" }}</td><td>{{ line.name|default:"—" }}</td><td>{{ line.fnsku|default:"—" }}</td><td>{{ line.new_fnsku|default:"—" }}</td><td>{{ line.per_box }}</td></tr>{% endfor %}
+        </tbody></table></div>
+      </details>
+      {% empty %}<p class="text-body-secondary mb-0">源文件没有装箱明细。</p>{% endfor %}
+    </div>
+  </div>
+  <p class="text-body-secondary small">仅用于查询领星记录，不执行发货或扣库存；源文件未提供的逐箱箱唛不生成。</p>
+</div>
+{% endblock %}

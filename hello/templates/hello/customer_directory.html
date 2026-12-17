@@ -1,0 +1,40 @@
+{% extends "hello/base.html" %}
+{% block title %}客户{% endblock %}
+{% block content_header %}{% endblock %}
+{% block content %}
+<div class="container-fluid py-3">
+  <div class="card">
+    <div class="card-header d-flex flex-wrap gap-2 justify-content-between align-items-center">
+      <h1 class="h5 mb-0">客户列表</h1>
+      <form method="get" class="d-flex gap-2" role="search">
+        {% if request.GET.wms_tab %}<input type="hidden" name="wms_tab" value="1">{% endif %}
+        <label for="customer-query" class="visually-hidden">客户代码或名称</label>
+        <input id="customer-query" type="search" name="q" class="form-control" value="{{ keyword }}" placeholder="客户代码或名称">
+        <button class="btn btn-primary text-nowrap" type="submit">搜索</button>
+      </form>
+    </div>
+    <div class="table-responsive">
+      <table class="table table-striped align-middle mb-0">
+        <thead><tr><th scope="col">客户代码</th><th scope="col">客户名称</th></tr></thead>
+        <tbody>
+          {% for customer in page_obj %}
+          <tr><td class="text-nowrap">{{ customer.code|default:"—" }}</td><td>{{ customer.name }}</td></tr>
+          {% empty %}
+          <tr><td colspan="2" class="text-center text-body-secondary py-4">没有找到客户</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="card-footer d-flex justify-content-between align-items-center">
+      <span>共 {{ page_obj.paginator.count }} 个客户</span>
+      {% if page_obj.has_other_pages %}
+      <nav class="d-flex gap-2 align-items-center" aria-label="客户分页">
+        {% if page_obj.has_previous %}<a class="btn btn-sm btn-outline-secondary" href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page={{ page_obj.previous_page_number }}">上一页</a>{% endif %}
+        <span>{{ page_obj.number }} / {{ page_obj.paginator.num_pages }}</span>
+        {% if page_obj.has_next %}<a class="btn btn-sm btn-outline-secondary" href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page={{ page_obj.next_page_number }}">下一页</a>{% endif %}
+      </nav>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}

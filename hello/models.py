@@ -910,3 +910,90 @@ class OperationLog(CreatedAuditedModel):
 
     def __str__(self):
         return f"{self.object_code} - {self.operation_type}"
+
+
+class FBAImportBatch(CreatedAuditedModel):
+    warehouse = models.ForeignKey(Warehouse, on_delete=models.PROTECT)
+    kind = models.CharField(max_length=8)
+    filename = models.CharField(max_length=255)
+    sha256 = models.CharField(max_length=64)
+    created_count = models.PositiveIntegerField(default=0)
+    updated_count = models.PositiveIntegerField(default=0)
+    unchanged_count = models.PositiveIntegerField(default=0)
+
+
+class FBAReturnDocument(AuditedModel):
+    class Kind(models.TextChoices):
+        OUTBOUND = "OUT", "出库单"
+        RELABEL = "LABEL", "换标单"
+
+    class Method(models.TextChoices):
+        FNSKU = "FNSKU", "按 FNSKU 出库"
+        BOX = "BOX", "按换标装箱出库"
+        RELABEL = "RELABEL", "换标装箱"
+
+    kind = models.CharField(max_length=8, choices=Kind.choices)
+    method = models.CharField(max_length=8, choices=Method.choices)
+    source_system = models.CharField(max_length=16, default="LINGXING", editable=False)
+    code = models.CharField(max_length=100)
+    warehouse = models.ForeignKey(Warehouse, on_delete=models.PROTECT, related_name="fba_return_documents")
+    customer = models.ForeignKey(Customer, on_delete=models.PROTECT, related_name="fba_return_documents")
+    source_customer = models.CharField(max_length=200)
+    source_status = models.CharField(max_length=30)
+    source_created_at = models.DateTimeField()
+    submitted_at = models.DateTimeField(null=True, blank=True)
+    processing_started_at = models.DateTimeField(null=True, blank=True)
+    picked_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    cancelled_at = models.DateTimeField(null=True, blank=True)
+    shipped_at = models.DateTimeField(null=True, blank=True)
+    item_count = models.PositiveBigIntegerField(default=0)
+    box_count = models.PositiveBigIntegerField(null=True, blank=True)
+    forecast_count = models.PositiveBigIntegerField(null=True, blank=True)
+    shipment_id = models.CharField(max_length=100, blank=True)
+    reference_no = models.CharField(max_length=150, blank=True)
+    shipping_service = models.CharField(max_length=150, blank=True)
+    tracking_no = models.CharField(max_length=180, blank=True)
+    remark = models.TextField(blank=True)
+    # Carrier parcel summaries are separate from physical box dimensions.
+    parcels = models.JSONField(default=list, blank=True)
+    payload_sha256 = models.CharField(max_length=64)
+    last_batch = models.ForeignKey(FBAImportBatch, on_delete=models.PROTECT, related_name="documents")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["source_system", "warehouse", "kind", "code"], name="fba_unique_source_doc")
+        ]
+        indexes = [models.Index(fields=["warehouse", "kind", "-source_created_at"], name="fba_doc_wh_kind_created")]
+
+
+class FBAReturnItem(models.Model):
+    document = models.ForeignKey(FBAReturnDocument, on_delete=models.CASCADE, related_name="items")
+    product = models.ForeignKey(CustomerProduct, null=True, blank=True, on_delete=models.SET_NULL)
+    sku = models.CharField(max_length=100)
+    fnsku = models.CharField(max_length=100, blank=True)
+    new_fnsku = models.CharField(max_length=100, blank=True)
+    name = models.CharField(max_length=200, blank=True)
+    quantity = models.PositiveBigIntegerField()
+    relabel = models.BooleanField(null=True, blank=True)
+
+
+class FBABoxGroup(models.Model):
+    document = models.ForeignKey(FBAReturnDocument, on_delete=models.CASCADE, related_name="boxes")
+    code = models.CharField(max_length=120)
+    count = models.PositiveBigIntegerField()
+    size = models.CharField(max_length=100, blank=True)
+    weight = models.CharField(max_length=80, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["document", "code"], name="fba_unique_box_group")]
+
+
+class FBABoxContent(models.Model):
+    box = models.ForeignKey(FBABoxGroup, on_delete=models.CASCADE, related_name="items")
+    sku = models.CharField(max_length=100)
+    fnsku = models.CharField(max_length=100, blank=True)
+    new_fnsku = models.CharField(max_length=100, blank=True)
+    name = models.CharField(max_length=200, blank=True)
+    per_box = models.PositiveBigIntegerField()
+    relabel = models.BooleanField(null=True, blank=True)
