@@ -99,6 +99,23 @@ class FBAReturnImportTests(TestCase):
         self.assertEqual(FBAImportBatch.objects.count(), 2)
         self.assertFalse(InventoryTransaction.objects.exists())
 
+    def test_document_import_buttons_follow_search_and_reset(self):
+        for base in ("fba_outbound", "fba_relabel"):
+            with self.subTest(base=base):
+                listing = self.client.get(reverse(base + "_list"))
+                self.assertNotContains(listing, "导入领星 Excel")
+                import_url = reverse(base + "_import")
+                self.assertContains(listing, f'<a class="btn btn-outline-primary" href="{import_url}">导入 Excel</a>', html=True)
+                body = listing.content.decode()
+                self.assertLess(body.index(">搜索</button>"), body.index(">重置</a>"))
+                self.assertLess(body.index(">重置</a>"), body.index(">导入 Excel</a>"))
+                if base == "fba_relabel":
+                    self.assertNotContains(listing, '<h1 class="h5 mb-0">换标单</h1>', html=True)
+                    self.assertNotContains(listing, "FBA 退货 · W01")
+                else:
+                    self.assertNotContains(listing, '<h1 class="h5 mb-0">出库单</h1>', html=True)
+                    self.assertNotContains(listing, "FBA 退货 · W01")
+
     def test_outbound_list_shows_distinct_skus_with_collapsed_disclosure(self):
         headers = ["退货出库单号", "客户", "状态", "创建时间", "仓库", "产品数量", "总箱数",
                    "FNSKU", "SKU", "数量"]
