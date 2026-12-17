@@ -3,7 +3,7 @@
 {% block content_header %}{% endblock %}
 {% block content %}
 <div class="container-fluid py-3">
-  <div class="d-flex justify-content-between align-items-start mb-3"><div><h1 class="h4 mb-1">{{ doc.code }} <span class="badge text-bg-secondary">{{ doc.source_status }}</span></h1><p class="mb-0 text-body-secondary">领星 FBA {{ title }} · {{ doc.get_method_display }}</p></div><a class="btn btn-outline-secondary" data-wms-same-tab href="{{ list_url }}">返回{{ title }}列表</a></div>
+  <div class="d-flex justify-content-between align-items-start mb-3"><div><h1 class="h4 mb-1">{{ doc.code }} <span class="badge text-bg-secondary">{{ doc.source_status }}</span></h1><p class="mb-0 text-body-secondary">领星 FBA {{ title }} · {{ doc.get_method_display }}</p></div><a class="btn btn-outline-secondary" {% if kind == "OUT" %}data-wms-tab-link{% else %}data-wms-same-tab{% endif %} href="{{ list_url }}">返回{{ title }}列表</a></div>
   <div class="card mb-3"><div class="card-header">基本信息</div><div class="card-body">
     <dl class="row mb-0">
       <dt class="col-sm-3">仓库</dt><dd class="col-sm-9">{{ warehouse.code }} · {{ warehouse.name }}</dd>

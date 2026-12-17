@@ -91,13 +91,103 @@ class FBAReturnImportTests(TestCase):
         detail = self.client.get(reverse("fba_outbound_detail", args=(doc.pk,)))
         self.assertContains(detail, "FRS1")
         self.assertContains(detail, "FRST1-F1")
-        self.assertContains(self.client.get(reverse("fba_outbound_list")), "FRO1")
+        listing = self.client.get(reverse("fba_outbound_list"), {"wms_tab": 1})
+        detail_url = reverse("fba_outbound_detail", args=(doc.pk,)) + "?wms_tab=1"
+        self.assertContains(listing, f'<a data-wms-tab-link href="{detail_url}">FRO1</a>', html=True)
+        self.assertContains(detail, "<title>FRO1</title>", html=True)
+        self.assertContains(detail, 'data-wms-tab-link href="' + reverse("fba_outbound_list") + '"')
         self.assertContains(self.client.get(reverse("fba_relabel_list")), "FRS1")
         duplicate = self.preview("fba_outbound", outbound())
         self.assertEqual(duplicate.context["preview"]["unchanged"], 1)
         self.assertFalse(duplicate.context["token"])
         self.assertEqual(FBAImportBatch.objects.count(), 2)
         self.assertFalse(InventoryTransaction.objects.exists())
+
+    def test_outbound_list_displays_imported_shipment_and_reference(self):
+        headers = ["退货出库单号", "客户", "状态", "创建时间", "仓库", "产品数量", "总箱数",
+                   "FNSKU", "SKU", "数量", "FBA Shipment ID/FBA货件ID", "Reference No./参考单号"]
+        head = ["旧名(OWNER1)", "待出库", "2026-11-20 11:15:38 UTC+01:00", "仓库(W01)"]
+        contents = xlsx({"按FNSKU出库": [
+            headers,
+            ["FRO-REF", *head, 1, 0, "FNSKU1", "SKU-A", 1, "FBA-TEST-ID", "REF-TEST-42"],
+            ["FRO-EMPTY", *head, 1, 0, "FNSKU1", "SKU-A", 1, "", ""],
+        ]})
+        preview = self.preview("fba_outbound", contents)
+        self.assertEqual(preview.context["preview"]["error_count"], 0)
+        self.assertEqual(self.confirm("fba_outbound", preview).status_code, 302)
+        listing = self.client.get(reverse("fba_outbound_list"))
+        self.assertContains(listing, '<th scope="col">物流跟踪号</th><th scope="col">FBA Shipment ID</th>'
+                                     '<th scope="col">Reference Number</th>', html=True)
+        self.assertContains(listing, '<td class="text-nowrap">FBA-TEST-ID</td><td class="text-nowrap">REF-TEST-42</td>', html=True)
+        self.assertContains(listing, '<td class="text-nowrap">—</td><td class="text-nowrap">—</td>', html=True)
+        self.assertNotContains(self.client.get(reverse("fba_relabel_list")), "Reference Number")
+
+    def test_outbound_field_filters_combine(self):
+        preview = self.preview("fba_outbound", outbound())
+        self.assertEqual(self.confirm("fba_outbound", preview).status_code, 302)
+        doc = FBAReturnDocument.objects.get(kind="OUT")
+        FBAReturnDocument.objects.filter(pk=doc.pk).update(shipping_service="Sinotans Truck", tracking_no="TRACK12", shipment_id="SHIP12")
+        url = reverse("fba_outbound_list")
+        params = {"order_code": "RO1", "customer_query": "OWNER1", "method": "BOX",
+                  "shipping_service": "truck", "item_query": "NEW1", "status": "待出库"}
+        result = self.client.get(url, params)
+        self.assertEqual([x.pk for x in result.context["page_obj"]], [doc.pk])
+        for key, value in (("order_code", "NEW1"), ("customer_query", "TRACK12"),
+                           ("method", "FNSKU"), ("shipping_service", "Unmatched"),
+                           ("item_query", "RO1"), ("item_query", "TRACK12"), ("item_query", "SHIP12")):
+            with self.subTest(key=key):
+                filtered = self.client.get(url, {**params, key: value})
+                self.assertEqual(filtered.context["page_obj"].paginator.count, 0)
+        by_name = self.client.get(url, {"customer_query": self.customer.name, "item_query": "NEW1"})
+        self.assertEqual([x.pk for x in by_name.context["page_obj"]], [doc.pk])
+        for name in ("order_code", "customer_ids", "method", "shipping_channels", "item_query"):
+            self.assertContains(result, f'name="{name}"')
+            self.assertNotContains(self.client.get(reverse("fba_relabel_list")), f'name="{name}"')
+
+    def test_outbound_customer_dropdown_uses_current_warehouse_orders(self):
+        preview = self.preview("fba_outbound", outbound())
+        self.assertEqual(self.confirm("fba_outbound", preview).status_code, 302)
+        unused = Customer.objects.create(code="OWNER2", name="Not on these orders")
+        url = reverse("fba_outbound_list")
+        result = self.client.get(url, {"customer_ids": [str(self.customer.pk)], "item_query": "NEW1"})
+        self.assertEqual([doc.code for doc in result.context["page_obj"]], ["FRO1"])
+        self.assertContains(result, "客户 · OWNER1(客户)")
+        self.assertContains(result, "已选 1 项")
+        self.assertNotContains(result, unused.name)
+        invalid = self.client.get(url, {"customer_ids": [str(unused.pk), "invalid"]})
+        self.assertEqual(invalid.context["page_obj"].paginator.count, 0)
+
+    def test_outbound_shipping_dropdown_combines_selected_channels(self):
+        preview = self.preview("fba_outbound", outbound())
+        self.assertEqual(self.confirm("fba_outbound", preview).status_code, 302)
+        doc = FBAReturnDocument.objects.get(kind="OUT")
+        FBAReturnDocument.objects.filter(pk=doc.pk).update(shipping_service="Sinotans Truck")
+        for code, channel in [("FRO-DHL", "DHL-DO(DE-DHL)"), ("FRO-UPS", "UPS")]:
+            doc.pk = None
+            doc.code = code
+            doc.shipping_service = channel
+            doc.save(force_insert=True)
+        url = reverse("fba_outbound_list")
+        result = self.client.get(url, {"shipping_channels": ["DE-DHL", "Sinotans Truck"]})
+        self.assertEqual({row.code for row in result.context["page_obj"]}, {"FRO1", "FRO-DHL"})
+        self.assertContains(result, "已选 2 项")
+        self.assertEqual([x["value"] for x in result.context["shipping_choices"]],
+                         ["SPK", "DE-DHL", "DE-DHLIN", "Sinotans Truck"])
+        self.assertContains(result, "客户自提")
+        self.assertContains(result, "DHL-IN")
+        self.assertContains(result, '<th scope="col">物流渠道</th>', html=True)
+        self.assertContains(result, '<td>DHL-DO</td>', html=True)
+        self.assertNotContains(result, '<td>DHL-DO(DE-DHL)</td>', html=True)
+        self.assertNotContains(self.client.get(reverse("fba_relabel_list")),
+                               '<th scope="col">物流渠道</th>', html=True)
+        self.assertEqual(self.client.get(url, {"shipping_channels": ["DE-DHLIN"]}).context["page_obj"].paginator.count, 0)
+        FBAReturnDocument.objects.filter(code="FRO-UPS").update(shipping_service="客户自提（SPK）")
+        self.assertEqual([row.code for row in self.client.get(url, {"shipping_channels": ["SPK"]}).context["page_obj"]],
+                         ["FRO-UPS"])
+        exact = self.client.get(url, {"shipping_channels": ["DH"]})
+        self.assertEqual(exact.context["page_obj"].paginator.count, 0)
+        combined = self.client.get(url, {"shipping_channels": ["SPK", "DE-DHL"], "order_code": "FRO-DHL"})
+        self.assertEqual([row.code for row in combined.context["page_obj"]], ["FRO-DHL"])
 
     def test_document_import_buttons_follow_search_and_reset(self):
         for base in ("fba_outbound", "fba_relabel"):
@@ -135,7 +225,9 @@ class FBAReturnImportTests(TestCase):
 
         url = reverse("fba_outbound_list")
         listing = self.client.get(url)
-        self.assertContains(listing, '<th scope="col">SKU</th>', html=True)
+        self.assertContains(listing, '<th scope="col">SKU</th><th scope="col">FNSKU</th><th scope="col">出库方式</th>', html=True)
+        self.assertEqual({doc.code: doc.fnskus for doc in listing.context["page_obj"]},
+                         {"FRO-MULTI": ["FNSKU1", "FNSKU3", "FNSKU2"], "FRO-SINGLE": ["FNSKU9"], "FRO1": ["NEW1", "NEW2"]})
         self.assertContains(listing, '<details><summary>SKU-A <span class="text-body-secondary small">+1</span></summary>'
                                      '<div class="ps-3">SKU-B</div></details>', html=True, count=1)
         self.assertContains(listing, '<td class="text-nowrap">SKU-ONLY</td>', html=True)
@@ -166,6 +258,8 @@ class FBAReturnImportTests(TestCase):
         self.assertContains(listing, '<th scope="col">换标</th>', html=True)
         self.assertContains(listing, '<th scope="col">新条码</th>', html=True)
         self.assertContains(listing, '<td class="text-nowrap">需要</td><td>0099、NEW2</td>', html=True, count=1)
+        row = next(doc for doc in listing.context["page_obj"] if doc.code == "FRO-NEW")
+        self.assertEqual(row.fnskus, ["OLD1", "OLD2", "OLD3"])
         self.assertContains(listing, '<td class="text-nowrap"></td><td></td>', html=True, count=2)
         self.assertNotContains(self.client.get(reverse("fba_relabel_list")), '<th scope="col">新条码</th>', html=True)
 

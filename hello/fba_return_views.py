@@ -23,6 +23,23 @@ from hello.services.wms_permissions import has_wms_permission, require_wms_permi
 from hello.snapshot_uploads import discard_staged_upload, stage_uploaded_file, staged_upload_path
 
 TITLES = {"OUT": ("出库单", "fba_outbound"), "LABEL": ("换标单", "fba_relabel")}
+SHIPPING_CHANNELS = (
+    ("SPK", "客户自提"),
+    ("DE-DHL", "DHL-DO"),
+    ("DE-DHLIN", "DHL-IN"),
+    ("Sinotans Truck", "Sinotans Truck"),
+)
+
+
+def _channel_key(value):
+    return "".join(value.translate(str.maketrans("（）", "()")).casefold().split())
+
+
+SHIPPING_ALIASES = {
+    _channel_key(value): (code, name)
+    for code, name in SHIPPING_CHANNELS
+    for value in (code, name, f"{name}({code})")
+}
 
 
 def _context(request, kind, warehouse):
@@ -56,6 +73,54 @@ def document_list(request, kind):
                        | Q(customer__name__icontains=keyword) | Q(items__sku__icontains=keyword)
                        | Q(items__fnsku__icontains=keyword) | Q(items__new_fnsku__icontains=keyword)
                        | Q(tracking_no__icontains=keyword) | Q(shipment_id__icontains=keyword)).distinct()
+    filters = {}
+    outbound_methods = ()
+    shipping_choices = []
+    selected_shipping = []
+    customer_choices = []
+    selected_customers = []
+    if kind == "OUT":
+        customer_docs = FBAReturnDocument.objects.filter(kind=kind, warehouse=warehouse)
+        customer_choices = [
+            {"value": str(pk), "label": f"{name} · {code}"}
+            for pk, name, code in customer_docs.order_by("customer__name", "customer__code", "customer_id")
+            .values_list("customer_id", "customer__name", "customer__code").distinct()
+        ]
+        requested_customers = set(request.GET.getlist("customer_ids"))
+        selected_customers = [entry["value"] for entry in customer_choices if entry["value"] in requested_customers]
+        if requested_customers:
+            qs = qs.filter(customer_id__in=selected_customers)
+        shipping_choices = [{"value": code, "label": f"{name} · {code}" if name != code else name}
+                            for code, name in SHIPPING_CHANNELS]
+        requested_shipping = set(request.GET.getlist("shipping_channels"))
+        selected_shipping = [code for code, _ in SHIPPING_CHANNELS if code in requested_shipping]
+        if requested_shipping:
+            keys = {key for key, (code, _) in SHIPPING_ALIASES.items() if code in selected_shipping}
+            raw_channels = customer_docs.exclude(shipping_service="").order_by("shipping_service").values_list(
+                "shipping_service", flat=True
+            ).distinct()
+            qs = qs.filter(shipping_service__in=[raw for raw in raw_channels if _channel_key(raw) in keys])
+        outbound_methods = ((value, FBAReturnDocument.Method(value).label) for value in ("FNSKU", "BOX"))
+        filters = {
+            key: request.GET.get(key, "").strip()[:150]
+            for key in ("order_code", "customer_query", "shipping_service", "item_query")
+        }
+        method = request.GET.get("method", "")
+        filters["method"] = method if method in ("FNSKU", "BOX") else ""
+        if filters["order_code"]:
+            qs = qs.filter(code__icontains=filters["order_code"])
+        if filters["customer_query"]:
+            customer = filters["customer_query"]
+            qs = qs.filter(Q(customer__name__icontains=customer) | Q(customer__code__icontains=customer)
+                           | Q(source_customer__icontains=customer))
+        if filters["method"]:
+            qs = qs.filter(method=filters["method"])
+        if filters["shipping_service"]:
+            qs = qs.filter(shipping_service__icontains=filters["shipping_service"])
+        if filters["item_query"]:
+            item = filters["item_query"]
+            qs = qs.filter(Q(items__sku__icontains=item) | Q(items__fnsku__icontains=item)
+                           | Q(items__new_fnsku__icontains=item)).distinct()
     if status:
         qs = qs.filter(source_status=status)
     relabel = request.GET.get("relabel", "") if kind == "OUT" else ""
@@ -70,13 +135,18 @@ def document_list(request, kind):
     page = Paginator(qs.order_by("-source_created_at", "-pk"), 25).get_page(request.GET.get("page"))
     if kind == "OUT":
         documents = list(page.object_list)
-        skus = defaultdict(set)
-        for document_id, sku in FBAReturnItem.objects.filter(
+        item_codes = defaultdict(list)
+        for document_id, sku, fnsku, new_fnsku in FBAReturnItem.objects.filter(
             document_id__in=[doc.pk for doc in documents]
-        ).exclude(sku="").values_list("document_id", "sku"):
-            skus[document_id].add(sku)
+        ).order_by("sku", "pk").values_list("document_id", "sku", "fnsku", "new_fnsku"):
+            item_codes[document_id].append((sku, fnsku, new_fnsku))
         for doc in documents:
-            doc.skus = sorted(skus.get(doc.pk, ()), key=lambda sku: (sku.casefold(), sku))
+            rows = sorted(item_codes[doc.pk], key=lambda row: (row[0].casefold(), row[0]))
+            doc.skus = list(dict.fromkeys(sku for sku, _, _ in rows if sku))
+            # Box-based dispatch uses the already applied label; pending new labels remain in 新条码.
+            codes = (new if doc.method == "BOX" else old for _, old, new in rows)
+            doc.fnskus = list(dict.fromkeys(code for code in codes if code))
+            doc.shipping_display = SHIPPING_ALIASES.get(_channel_key(doc.shipping_service), ("", doc.shipping_service))[1]
         # For box-based dispatch, new_fnsku is the existing label on the packed goods.
         fnsku_ids = [doc.pk for doc in documents if doc.method == "FNSKU"]
         if fnsku_ids:
@@ -93,6 +163,9 @@ def document_list(request, kind):
     query.pop("page", None)
     return render(request, "hello/fba_document_list.html", {
         **context, "page_obj": page, "statuses": statuses, "status": status, "q": keyword, "relabel": relabel,
+        "filters": filters, "outbound_methods": outbound_methods,
+        "shipping_choices": shipping_choices, "selected_shipping": selected_shipping,
+        "customer_choices": customer_choices, "selected_customers": selected_customers,
         "params": query.urlencode(), "can_import": has_wms_permission(request.user, "edit_outbound_orders"),
     })
 

@@ -1,6 +1,15 @@
 {% extends "hello/base.html" %}
 {% block title %}{{ title }}{% endblock %}
 {% block content_header %}{% endblock %}
+{% block extra_css %}{{ block.super }}
+<style>
+  .shipping-picker { position: relative; }
+  .shipping-picker > summary { cursor: pointer; display: list-item; list-style-position: inside; }
+  .shipping-panel { position: absolute; inset-inline-start: 0; z-index: 20; width: min(21rem, 85vw); }
+  .shipping-options { max-height: 13rem; overflow: auto; overflow-wrap: anywhere; }
+  @media (max-width: 575px) { .shipping-panel { position: static; width: 100%; } }
+</style>
+{% endblock %}
 {% block content %}
 <div class="container-fluid py-3">
   {% for message in messages %}<div class="alert alert-{{ message.tags|default:'info' }}">{{ message }}</div>{% endfor %}
@@ -8,7 +17,15 @@
     <div class="card-body">
       <form method="get" class="row g-2 align-items-end">
         {% if flag %}<input type="hidden" name="wms_tab" value="1">{% endif %}
-        <div class="col-sm-6 {% if kind == 'OUT' %}col-lg-4{% else %}col-lg-5{% endif %}"><label class="form-label" for="fba-q">搜索</label><input id="fba-q" name="q" class="form-control" value="{{ q }}" placeholder="单号、客户、SKU、FNSKU 或跟踪号"></div>
+        {% if kind == "OUT" %}
+        <div class="col-sm-6 col-lg-3"><label class="form-label" for="fba-order-code">退货单号</label><input id="fba-order-code" name="order_code" class="form-control" value="{{ filters.order_code }}"></div>
+        {% include "hello/fba_list_multi_filter.html" with picker_id="fba-customer" label="客户名称或代码" search_label="搜索客户名称或代码" empty_label="当前仓库暂无出库客户" param="customer_ids" entries=customer_choices selected=selected_customers only %}
+        <div class="col-sm-6 col-lg-3"><label class="form-label" for="fba-method">出库方式</label><select id="fba-method" name="method" class="form-select"><option value="">全部</option>{% for method, method_label in outbound_methods %}<option value="{{ method }}"{% if filters.method == method %} selected{% endif %}>{{ method_label }}</option>{% endfor %}</select></div>
+        {% include "hello/fba_list_multi_filter.html" with picker_id="fba-shipping" label="物流渠道" search_label="搜索物流渠道" empty_label="当前仓库暂无物流渠道" param="shipping_channels" entries=shipping_choices selected=selected_shipping only %}
+        <div class="col-sm-6 col-lg-4"><label class="form-label" for="fba-item">SKU 或 FNSKU</label><input id="fba-item" name="item_query" class="form-control" value="{{ filters.item_query }}"></div>
+        {% else %}
+        <div class="col-sm-6 col-lg-5"><label class="form-label" for="fba-q">搜索</label><input id="fba-q" name="q" class="form-control" value="{{ q }}" placeholder="单号、客户、SKU、FNSKU 或跟踪号"></div>
+        {% endif %}
         <div class="col-sm-3{% if kind == 'OUT' %} col-lg-2{% endif %}"><label class="form-label" for="fba-status">领星状态</label><select id="fba-status" name="status" class="form-select"><option value="">全部</option>{% for s in statuses %}<option {% if s == status %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></div>
         {% if kind == "OUT" %}
         <div class="col-sm-3 col-lg-2"><label class="form-label" for="fba-relabel">是否换标</label><select id="fba-relabel" name="relabel" class="form-select"><option value="">全部</option><option value="yes"{% if relabel == "yes" %} selected{% endif %}>需要</option><option value="no"{% if relabel == "no" %} selected{% endif %}>不需要</option></select></div>
@@ -18,12 +35,12 @@
     </div>
     <div class="table-responsive">
       <table class="table table-striped table-hover align-middle mb-0">
-        <thead><tr><th scope="col">单号</th><th scope="col">客户</th>{% if kind == "OUT" %}<th scope="col">SKU</th>{% endif %}<th scope="col">方式</th><th scope="col">领星状态</th><th scope="col">总件数</th><th scope="col">总箱数</th><th scope="col">领星创建时间</th>{% if kind == "OUT" %}<th scope="col">物流跟踪号</th><th scope="col">换标</th><th scope="col">新条码</th>{% endif %}</tr></thead>
+        <thead><tr><th scope="col">单号</th><th scope="col">客户</th>{% if kind == "OUT" %}<th scope="col">SKU</th><th scope="col">FNSKU</th><th scope="col">出库方式</th>{% else %}<th scope="col">方式</th>{% endif %}<th scope="col">领星状态</th><th scope="col">总件数</th><th scope="col">总箱数</th><th scope="col">领星创建时间</th>{% if kind == "OUT" %}<th scope="col">物流渠道</th><th scope="col">物流跟踪号</th><th scope="col">FBA Shipment ID</th><th scope="col">Reference Number</th><th scope="col">换标</th><th scope="col">新条码</th>{% endif %}</tr></thead>
         <tbody>
           {% for item in page_obj %}
-          <tr><td class="text-nowrap"><a data-wms-same-tab href="{% url detail_route item.pk %}{{ flag }}">{{ item.code }}</a></td><td>{{ item.customer.name }}</td>{% if kind == "OUT" %}<td class="text-nowrap">{% if item.skus|length > 1 %}<details><summary>{{ item.skus.0 }} <span class="text-body-secondary small">+{{ item.skus|length|add:"-1" }}</span></summary>{% for sku in item.skus|slice:"1:" %}<div class="ps-3">{{ sku }}</div>{% endfor %}</details>{% else %}{{ item.skus.0|default:"—" }}{% endif %}</td>{% endif %}<td>{{ item.get_method_display }}</td><td>{{ item.source_status }}</td><td>{{ item.item_count }}{% if kind == "LABEL" and item.forecast_count is not None %} / {{ item.forecast_count }}（预报）{% endif %}</td><td>{{ item.box_count|default_if_none:"—" }}</td><td class="text-nowrap">{{ item.source_created_at|date:"Y-m-d H:i:s" }}</td>{% if kind == "OUT" %}<td>{{ item.tracking_no|default:"—" }}</td><td class="text-nowrap">{% if item.new_barcodes %}需要{% endif %}</td><td>{{ item.new_barcodes|join:"、" }}</td>{% endif %}</tr>
+          <tr><td class="text-nowrap"><a {% if kind == "OUT" %}data-wms-tab-link{% else %}data-wms-same-tab{% endif %} href="{% url detail_route item.pk %}{{ flag }}">{{ item.code }}</a></td><td>{{ item.customer.name }}</td>{% if kind == "OUT" %}<td class="text-nowrap">{% if item.skus|length > 1 %}<details><summary>{{ item.skus.0 }} <span class="text-body-secondary small">+{{ item.skus|length|add:"-1" }}</span></summary>{% for sku in item.skus|slice:"1:" %}<div class="ps-3">{{ sku }}</div>{% endfor %}</details>{% else %}{{ item.skus.0|default:"—" }}{% endif %}</td><td class="text-nowrap">{% if item.fnskus|length > 1 %}<details><summary>{{ item.fnskus.0 }} <span class="text-body-secondary small">+{{ item.fnskus|length|add:"-1" }}</span></summary>{% for fnsku in item.fnskus|slice:"1:" %}<div class="ps-3">{{ fnsku }}</div>{% endfor %}</details>{% else %}{{ item.fnskus.0|default:"—" }}{% endif %}</td>{% endif %}<td>{{ item.get_method_display }}</td><td>{{ item.source_status }}</td><td>{{ item.item_count }}{% if kind == "LABEL" and item.forecast_count is not None %} / {{ item.forecast_count }}（预报）{% endif %}</td><td>{{ item.box_count|default_if_none:"—" }}</td><td class="text-nowrap">{{ item.source_created_at|date:"Y-m-d H:i:s" }}</td>{% if kind == "OUT" %}<td>{{ item.shipping_display|default:"—" }}</td><td>{{ item.tracking_no|default:"—" }}</td><td class="text-nowrap">{{ item.shipment_id|default:"—" }}</td><td class="text-nowrap">{{ item.reference_no|default:"—" }}</td><td class="text-nowrap">{% if item.new_barcodes %}需要{% endif %}</td><td>{{ item.new_barcodes|join:"、" }}</td>{% endif %}</tr>
           {% empty %}
-          <tr><td colspan="{% if kind == 'OUT' %}11{% else %}7{% endif %}" class="text-center text-body-secondary py-4">没有找到{{ title }}</td></tr>
+          <tr><td colspan="{% if kind == 'OUT' %}15{% else %}7{% endif %}" class="text-center text-body-secondary py-4">没有找到{{ title }}</td></tr>
           {% endfor %}
         </tbody>
       </table>
@@ -40,4 +57,62 @@
     </div>
   </div>
 </div>
+{% endblock %}
+{% block extra_js %}{{ block.super }}
+<script>
+(() => {
+  for (const picker of document.querySelectorAll(".shipping-picker")) {
+    const search = picker.querySelector("[data-shipping-search]");
+    const all = picker.querySelector("[data-shipping-all]");
+    const rows = [...picker.querySelectorAll("[data-shipping-option]")];
+    const checkbox = row => row.querySelector("input");
+    const visible = () => rows.filter(row => !row.hidden).map(checkbox);
+    const caption = picker.querySelector("[data-picker-summary]");
+    const empty = picker.querySelector("[data-shipping-empty]");
+    let saved = rows.map(row => checkbox(row).checked);
+    function refreshAll() {
+      const current = visible();
+      if (all) {
+        const n = current.filter(box => box.checked).length;
+        all.disabled = current.length === 0;
+        all.checked = current.length > 0 && n === current.length;
+        all.indeterminate = n > 0 && n < current.length;
+      }
+    }
+    function filter() {
+      const terms = search.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
+      rows.forEach(row => row.hidden = !terms.every(term => row.textContent.toLowerCase().includes(term)));
+      empty.hidden = rows.length === 0 || visible().length > 0;
+      refreshAll();
+    }
+    search.addEventListener("input", filter);
+    search.addEventListener("keydown", event => {
+      if (event.key === "Enter") event.preventDefault();
+    });
+    all?.addEventListener("change", () => {
+      visible().forEach(box => box.checked = all.checked);
+      refreshAll();
+    });
+    rows.forEach(row => checkbox(row).addEventListener("change", refreshAll));
+    picker.querySelector("[data-shipping-confirm]").addEventListener("click", () => {
+      saved = rows.map(row => checkbox(row).checked);
+      const count = saved.filter(Boolean).length;
+      caption.textContent = count ? "已选 " + count + " 项" : "全部";
+      picker.open = false;
+    });
+    picker.querySelector("[data-shipping-cancel]").addEventListener("click", () => { picker.open = false; });
+    picker.addEventListener("keydown", event => {
+      if (event.key === "Escape") { picker.open = false; picker.querySelector("summary").focus(); }
+    });
+    picker.addEventListener("toggle", () => {
+      if (!picker.open) {
+        rows.forEach((row, i) => checkbox(row).checked = saved[i]);
+        search.value = "";
+        filter();
+      }
+    });
+    refreshAll();
+  }
+})();
+</script>
 {% endblock %}
