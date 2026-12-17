@@ -25,7 +25,7 @@
 {% endblock %}
 {% block content %}
 <div class="container-fluid py-3">
-  <div class="d-flex justify-content-between align-items-start mb-3"><div><h1 class="h4 mb-1">{{ doc.code }} <span class="badge text-bg-secondary">{{ doc.source_status }}</span></h1>{% if kind != "OUT" %}<p class="mb-0 text-body-secondary">领星 FBA {{ title }} · {{ doc.get_method_display }}</p>{% endif %}</div><a class="btn btn-outline-secondary" {% if kind == "OUT" %}data-wms-tab-link{% else %}data-wms-same-tab{% endif %} href="{{ list_url }}">返回{{ title }}列表</a></div>
+  <div class="d-flex justify-content-between align-items-start mb-3"><div><h1 class="h4 mb-1">{{ doc.code }} <span class="badge text-bg-secondary">{{ doc.source_status }}</span></h1>{% if kind != "OUT" %}<p class="mb-0 text-body-secondary">领星 FBA {{ title }} · {{ doc.get_method_display }}</p>{% endif %}</div><a class="btn btn-outline-secondary" {% if kind == "OUT" %}data-wms-return-to-list{% else %}data-wms-same-tab{% endif %} href="{{ list_url }}">返回{{ title }}{% if kind != "OUT" %}列表{% endif %}</a></div>
   {% if outbound_timeline %}
   <section class="card mb-3" aria-label="出库流程（德国时间）">
     <ol class="card-body outbound-progress list-unstyled mb-0">

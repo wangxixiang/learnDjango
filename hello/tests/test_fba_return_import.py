@@ -115,7 +115,7 @@ class FBAReturnImportTests(TestCase):
         detail_url = reverse("fba_outbound_detail", args=(doc.pk,)) + "?wms_tab=1"
         self.assertContains(listing, f'<a data-wms-tab-link href="{detail_url}">FRO1</a>', html=True)
         self.assertContains(detail, "<title>FRO1</title>", html=True)
-        self.assertContains(detail, 'data-wms-tab-link href="' + reverse("fba_outbound_list") + '"')
+        self.assertContains(detail, 'data-wms-return-to-list href="' + reverse("fba_outbound_list") + '">返回出库单</a>')
         self.assertContains(self.client.get(reverse("fba_relabel_list")), "FRS1")
         duplicate = self.preview("fba_outbound", outbound())
         self.assertEqual(duplicate.context["preview"]["unchanged"], 1)

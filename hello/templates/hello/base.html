@@ -263,9 +263,24 @@
         if (event.origin !== location.origin || !event.data) return;
         if (event.data.type === 'wms-open-tab') openTab(event.data.url, event.data.title);
         if (event.data.type === 'wms-return-to-list') {
-            const listTab = tabs.find(tab => new URL(tab.url, location.href).pathname === '/inbound/');
-            if (listTab) selectTab(listTab.id);
-            else openTab('/inbound/', '入库单');
+            const listTitles = new Map([
+                ["{% url 'inbound_list' %}", '入库单'],
+                ["{% url 'fba_outbound_list' %}", '出库单'],
+            ]);
+            if (typeof event.data.url !== 'string') return;
+            const target = new URL(event.data.url, location.href);
+            const title = listTitles.get(target.pathname);
+            if (target.origin !== location.origin || !title) return;
+            const matchingTabs = tabs.filter(tab => new URL(tab.url, location.href).pathname === target.pathname);
+            const listTab = matchingTabs.find(tab => tab.title === title) || matchingTabs[0];
+            if (listTab) {
+                listTab.title = title;
+                listTab.frame.title = title;
+                listTab.button.querySelector('.wms-tab-label').textContent = title;
+                selectTab(listTab.id);
+            } else {
+                openTab(target.pathname, title);
+            }
         }
         if (event.data.type === 'wms-navigate-product-list') {
             const target = new URL(event.data.url, location.href);
@@ -366,7 +381,7 @@ if (new URLSearchParams(location.search).has('wms_tab')) {
         }
         if (link.hasAttribute('data-wms-return-to-list')) {
             event.preventDefault();
-            parent.postMessage({type: 'wms-return-to-list'}, location.origin);
+            parent.postMessage({type: 'wms-return-to-list', url: link.href}, location.origin);
             return;
         }
         if (link.hasAttribute('data-wms-same-tab')) return;
