@@ -282,6 +282,12 @@ class FBAReturnImportTests(TestCase):
         self.assertEqual([doc.code for doc in result.context["page_obj"]], ["FRO1"])
         self.assertContains(result, "客户 · OWNER1(客户)")
         self.assertContains(result, "已选 1 项")
+        self.assertContains(result, 'id="fba-customer-label">客户名称或代码</div>')
+        for name, code in (("015马甲(5Q2P015)", "015马甲(5Q2P015)"), ("015马甲（5Q2P015）", "5Q2P015")):
+            self.customer.name, self.customer.code = name, code
+            self.customer.save(update_fields=["name", "code"])
+            slim = self.client.get(reverse("fba_outbound_list"))
+            self.assertEqual(slim.context["customer_choices"], [{"value": str(self.customer.pk), "label": name}])
         self.assertNotContains(result, unused.name)
         invalid = self.client.get(url, {"customer_ids": [str(unused.pk), "invalid"]})
         self.assertEqual(invalid.context["page_obj"].paginator.count, 0)

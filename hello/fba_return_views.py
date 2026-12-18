@@ -47,6 +47,17 @@ SHIPPING_ALIASES = {
 }
 
 
+def _customer_filter_label(name, code):
+    name, code = name.strip(), (code or "").strip()
+    if not name or not code:
+        return name or code
+    normalized_name = _channel_key(name)
+    normalized_code = _channel_key(code)
+    if normalized_name == normalized_code or normalized_name.endswith(f"({normalized_code})"):
+        return name
+    return f"{name} · {code}"
+
+
 def _context(request, kind, warehouse):
     title, base = TITLES[kind]
     flag = "?wms_tab=1" if request.GET.get("wms_tab") else ""
@@ -105,7 +116,7 @@ def document_list(request, kind):
     if kind == "OUT":
         customer_docs = FBAReturnDocument.objects.filter(kind=kind, warehouse=warehouse)
         customer_choices = [
-            {"value": str(pk), "label": f"{name} · {code}"}
+            {"value": str(pk), "label": _customer_filter_label(name, code)}
             for pk, name, code in customer_docs.order_by("customer__name", "customer__code", "customer_id")
             .values_list("customer_id", "customer__name", "customer__code").distinct()
         ]
