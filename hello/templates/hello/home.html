@@ -53,6 +53,7 @@
 {% url 'fba_outbound_list' as outbound_orders_url %}
 {% url 'fba_relabel_list' as relabel_orders_url %}
 {% url 'inventory_snapshot_list' as inventory_snapshot_url %}
+{% url 'overage_stock' as overage_url %}
 {% url "list_compare" as list_compare_url %}
 {% with warehouse=request.current_warehouse %}
 <div class="workbench d-grid gap-3">
@@ -114,8 +115,16 @@
         </div>
     </section>
     {% endif %}
+    {% if warehouse and can_inventory %}
+    <section class="workbench-section" aria-labelledby="workbench-business-operations">
+        <h2 class="h5 workbench-heading" id="workbench-business-operations"><span class="workbench-index" aria-hidden="true">05</span> 业务操作</h2>
+        <div class="workbench-tiles">
+            {% include "hello/workbench_tile.html" with icon="bi-box-seam" label="盘盈库存" description="查看盘盈余量，扫码上架或下架" url=overage_url only %}
+        </div>
+    </section>
+    {% endif %}
     <section class="workbench-section" aria-labelledby="workbench-tools">
-        <h2 class="h5 workbench-heading" id="workbench-tools"><span class="workbench-index" aria-hidden="true">05</span> 小工具</h2>
+        <h2 class="h5 workbench-heading" id="workbench-tools"><span class="workbench-index" aria-hidden="true">06</span> 小工具</h2>
         <div class="workbench-tiles">
             {% include "hello/workbench_tile.html" with icon="bi-list-check" label="列表比对" description="对比两组列表，找出相同项和差异项" url=list_compare_url only %}
         </div>

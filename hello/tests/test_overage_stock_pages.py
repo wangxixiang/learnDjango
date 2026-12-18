@@ -153,6 +153,20 @@ class OverageStockPageTests(TestCase):
         legacy.refresh_from_db()
         self.assertEqual((legacy.fnsku, legacy.good_qty, legacy.defective_qty), ("", 60, 10))
 
+    def test_home_places_overage_under_business_operations(self):
+        response = self.client.get(reverse("home"))
+        html = response.content.decode()
+        data = html.index('id="workbench-business-data"')
+        operations = html.index('id="workbench-business-operations"')
+        tools = html.index('id="workbench-tools"')
+        self.assertLess(data, operations)
+        self.assertLess(operations, tools)
+        self.assertIn(f'href="{self.page}"', html[operations:tools])
+        permissions = self.user.groups.get().permissions
+        from django.contrib.auth.models import Permission
+        permissions.remove(*Permission.objects.filter(codename__in=("view_inventory_wms", "manage_overage_stock")))
+        self.assertNotContains(self.client.get(reverse("home")), 'id="workbench-business-operations"')
+
     def test_no_write_role_cannot_mutate(self):
         permissions = self.user.groups.get().permissions
         permissions.remove(permissions.get(codename="manage_overage_stock"))
