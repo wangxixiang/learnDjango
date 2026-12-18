@@ -1,5 +1,5 @@
 from django import template
-from hello.services.measurement_display import compact_decimal, compact_measurement
+from hello.services.measurement_display import compact_decimal, compact_measurement, compact_measurement_in_column
 from hello.services.wms_permissions import has_wms_permission
 from hello.services.warehouse_access import accessible_warehouses
 register = template.Library()
@@ -21,3 +21,8 @@ def trim_decimal(value):
 @register.filter
 def trim_measurement(value):
     return compact_measurement(value)
+
+
+@register.filter
+def measurement_in_column(value, unit):
+    return compact_measurement_in_column(value, unit)

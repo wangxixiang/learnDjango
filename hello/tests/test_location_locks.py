@@ -5,7 +5,7 @@ from django.test import Client, TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from hello.models import InventorySnapshot, InventorySnapshotRow, Location, LocationLock, OperationLog, Warehouse
+from hello.models import InventorySnapshot, InventorySnapshotRow, Location, LocationLock, OperationLog, Warehouse, WarehouseZone
 from hello.tests.management_utils import grant_wms_access
 
 
@@ -85,6 +85,82 @@ class LocationLocksTests(TestCase):
             self.assertEqual(slot["status"], "normal" if quantity else "empty")
         self.post("unlock", self.local.code)
         self.assertEqual(self.client.get(self.page).context["payload"]["slots"][self.local.code]["total_quantity"], 2)
+
+    def test_ng_floor_locations_are_sorted_visible_and_snapshot_scoped(self):
+        defective = WarehouseZone.objects.create(
+            warehouse=self.warehouse, code="NG", name="Defective", zone_type=WarehouseZone.ZoneType.DEFECTIVE,
+        )
+        floor_ten = Location.objects.create(warehouse=self.warehouse, warehouse_zone=defective, code="NG10")
+        floor_two = Location.objects.create(warehouse=self.warehouse, warehouse_zone=defective, code="NG02")
+        ng_rack = Location.objects.create(
+            warehouse=self.warehouse, warehouse_zone=defective, code="NG101-01", location_type=Location.LocationType.RACK,
+        )
+        Location.objects.create(warehouse=self.warehouse, code="NG03")
+        Location.objects.create(warehouse=self.other, code="NG01")
+        for location, count in [(floor_two, 300), (ng_rack, 25)]:
+            InventorySnapshotRow.objects.create(
+                snapshot=self.snapshots[-1], warehouse=self.warehouse, location=location,
+                source_warehouse=self.warehouse.code, source_location=location.code,
+                source_sku="NG-SAMPLE", source_fn_sku="NG-BARCODE",
+                source_total_stock=count, source_unboxed_inventory=count, source_locked_inventory=0,
+            )
+        page = self.client.get(self.page)
+        self.assertContains(page, 'value="occupied_floor"')
+        payload = page.context["payload"]
+        self.assertEqual(payload["floor_groups"][0]["codes"], [floor_two.code, floor_ten.code])
+        self.assertEqual(payload["slots"][floor_two.code]["status"], "occupied_floor")
+        self.assertEqual(payload["slots"][floor_two.code]["total_quantity"], 300)
+        self.assertEqual(payload["slots"][floor_two.code]["items"][0]["fnsku"], "NG-BARCODE")
+        self.assertEqual(payload["slots"][floor_ten.code]["status"], "empty")
+        self.assertNotIn(ng_rack.code, payload["slots"])
+        self.assertNotIn("NG03", payload["slots"])
+        self.assertEqual(payload["excluded_rows"]["outside_layout"], 1)
+        older = self.client.get(self.page, {"snapshot": self.snapshots[0].pk}).context["payload"]
+        self.assertEqual(older["slots"][floor_two.code]["status"], "empty")
+        self.assertEqual(self.post("lock", floor_two.code).json()["codes"], [floor_two.code])
+        self.assertEqual(self.post("lock", ng_rack.code).status_code, 400)
+        self.assertEqual(self.post("unlock", floor_two.code).json()["codes"], [])
+
+    def test_overage_floor_follows_ng_and_includes_empty_locations(self):
+        for code, zone_type in (("OV", WarehouseZone.ZoneType.OVERAGE), ("NG", WarehouseZone.ZoneType.DEFECTIVE)):
+            zone = WarehouseZone.objects.create(warehouse=self.warehouse, code=code, name=code, zone_type=zone_type)
+            if code == "OV":
+                ov = zone
+                Location.objects.bulk_create([
+                    Location(warehouse=self.warehouse, warehouse_zone=zone, code=f"OV{i:02}")
+                    for i in reversed(range(1, 67))
+                ])
+            else:
+                Location.objects.create(warehouse=self.warehouse, warehouse_zone=zone, code="NG01")
+        invalid = Location.objects.create(
+            warehouse=self.warehouse, warehouse_zone=ov, code="OV67", location_type=Location.LocationType.RACK,
+        )
+        Location.objects.create(warehouse=self.other, code="OV68")
+        response = self.client.get(self.page)
+        self.assertContains(response, 'value="occupied_floor"')
+        payload = response.context["payload"]
+        self.assertEqual([group["label"] for group in payload["floor_groups"]], ["NG次品", "OV盘盈"])
+        codes = [f"OV{i:02}" for i in range(1, 67)]
+        self.assertEqual(payload["floor_groups"][1]["codes"], codes)
+        self.assertTrue(all(payload["slots"][code]["status"] == "empty" for code in codes))
+        self.assertNotIn(invalid.code, payload["slots"])
+        self.assertNotIn("OV68", payload["slots"])
+        self.assertEqual(self.post("lock", "OV01").json()["codes"], ["OV01"])
+        self.assertEqual(self.post("lock", invalid.code).status_code, 400)
+        self.assertEqual(self.post("unlock", "OV01").json()["codes"], [])
+
+    def test_visualization_query_reset_and_image_snapshot_actions(self):
+        response = self.client.get(self.page, {"snapshot": self.snapshots[0].pk, "q": "SAMPLE", "wms_tab": 1})
+        self.assertContains(response, 'data-snapshot-label="20261216000000"')
+        self.assertContains(response, 'data-snapshot-svg')
+        self.assertContains(response, 'html2canvas-1.4.1.min.js')
+        html = response.content.decode()
+        query = html.index(">查询</button>")
+        reset = html.index(">重置</a>", query)
+        capture = html.index(">生成快照</button>", reset)
+        self.assertIn(f'href="{self.page}?wms_tab=1" data-wms-same-tab', html[query:reset])
+        self.assertIn('data-snapshot-button', html[reset:capture])
+        self.assertEqual(self.client.get(self.page + "?wms_tab=1").context["selected_snapshot"], self.snapshots[-1])
 
     def test_bulk_unlock_is_warehouse_scoped_and_rejects_stale_confirmation(self):
         LocationLock.objects.create(location=self.foreign)

@@ -324,6 +324,7 @@ class WMSPermissionAnchor(AuditedModel):
             ("receive_inbound_orders", "Can receive inbound orders"),
             ("view_inventory_wms", "Can view WMS inventory"),
             ("manage_location_locks", "Can manage warehouse location locks"),
+            ("manage_overage_stock", "Can manage overage stock"),
             ("adjust_inventory", "Can adjust inventory"),
             ("move_inventory", "Can move inventory"),
             ("stocktake_inventory", "Can stocktake inventory"),
@@ -389,6 +390,7 @@ class WarehouseZone(AuditedModel):
         STAGING = "STAGING", "暂存区"
         OTHER = "OTHER", "其他区"
         DEFECTIVE = "DEFECTIVE", "残次品区"
+        OVERAGE = "OVERAGE", "盘盈区"
 
     warehouse = models.ForeignKey(
         Warehouse, on_delete=models.PROTECT, related_name="zones", verbose_name="仓库"
@@ -475,6 +477,82 @@ class LocationLock(models.Model):
     location = models.OneToOneField(Location, on_delete=models.PROTECT, related_name="manual_lock")
     locked_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
     locked_at = models.DateTimeField(auto_now_add=True)
+
+
+class OverageBalance(models.Model):
+    """Overage stock tracked solely by XI WMS, separate from normal Inventory."""
+
+    location = models.ForeignKey(Location, on_delete=models.PROTECT, related_name="overage_balances")
+    customer_product = models.ForeignKey(CustomerProduct, on_delete=models.PROTECT, related_name="overage_balances")
+    fnsku = models.CharField(max_length=100, blank=True, default="")
+    good_qty = models.PositiveIntegerField(default=0)
+    defective_qty = models.PositiveIntegerField(default=0)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(fields=("location", "customer_product", "fnsku"), name="overage_balance_slot_product_fnsku_uniq"),
+            models.CheckConstraint(
+                condition=models.Q(good_qty__gte=0, defective_qty__gte=0), name="overage_balance_nonnegative"
+            ),
+        ]
+
+
+class OverageMovementQuerySet(models.QuerySet):
+    def update(self, **kwargs):
+        raise ValueError("Overage movements cannot be edited.")
+
+    def delete(self):
+        raise ValueError("Overage movements cannot be deleted.")
+
+
+class OverageMovement(models.Model):
+    """An immutable stock movement; a correction is a new reversing movement."""
+
+    class Action(models.TextChoices):
+        IN = "IN", "上架"
+        OUT = "OUT", "下架"
+        REVERSE = "REVERSE", "撤销"
+
+    balance = models.ForeignKey(OverageBalance, on_delete=models.PROTECT, related_name="movements")
+    action = models.CharField(max_length=8, choices=Action.choices)
+    good_delta = models.IntegerField(default=0)
+    defective_delta = models.IntegerField(default=0)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    request_id = models.UUIDField(unique=True, editable=False)
+    reason = models.CharField(max_length=300, blank=True, default="")
+    reverses = models.OneToOneField("self", on_delete=models.PROTECT, null=True, blank=True, related_name="reversal")
+
+    objects = OverageMovementQuerySet.as_manager()
+
+    class Meta:
+        default_permissions = ()
+        ordering = ["-pk"]
+        constraints = [
+            models.CheckConstraint(
+                condition=~models.Q(good_delta=0, defective_delta=0), name="overage_movement_nonzero"
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(action="IN", reverses__isnull=True, good_delta__gte=0, defective_delta__gte=0)
+                    | models.Q(action="OUT", reverses__isnull=True, good_delta__lte=0, defective_delta__lte=0)
+                    | models.Q(action="REVERSE", reverses__isnull=False)
+                ),
+                name="overage_movement_valid_action",
+            ),
+        ]
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding or kwargs.get("force_update") or kwargs.get("update_fields") is not None:
+            raise ValueError("Overage movements cannot be edited.")
+        # An explicitly supplied primary key must never turn an insert into an update.
+        kwargs["force_insert"] = True
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("Overage movements cannot be deleted.")
 
 
 class InventoryStatus(models.IntegerChoices):

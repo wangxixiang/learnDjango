@@ -64,6 +64,19 @@ class InventorySnapshotPagesTests(TestCase):
         self.assertEqual(detail.status_code, 200)
         self.assertEqual([row.source_location for row in detail.context["page_obj"].object_list], ["B-02", "B-03"])
 
+    def test_detail_uses_uppercase_sku_labels_without_rewriting_source_codes(self):
+        self.row(self.newer, "B-06", "mixCase-1")
+        detail = self.client.get(
+            reverse("inventory_snapshot_detail", args=[self.newer.pk]),
+            {"sku": "mixCase-1", "fn_sku": "fn-mixCase-1"},
+        )
+        self.assertContains(detail, '<label class="form-label" for="snapshot-sku">SKU</label>', html=True)
+        self.assertContains(detail, '<label class="form-label" for="snapshot-fn-sku">FNSKU</label>', html=True)
+        self.assertContains(detail, "<th>FNSKU</th>", html=True)
+        self.assertContains(detail, "<th>SKU</th>", html=True)
+        self.assertContains(detail, "<td>mixCase-1</td>", html=True)
+        self.assertContains(detail, "<td>fn-mixCase-1</td>", html=True)
+
     def test_unmatched_customer_and_sku_rows_remain_visible_without_live_inventory_changes(self):
         live_count = Inventory.objects.count()
         detail = self.client.get(reverse("inventory_snapshot_detail", args=[self.older.pk]))

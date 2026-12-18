@@ -4,7 +4,7 @@ from django.views.generic import TemplateView
 from . import account_views, fba_return_views, management_views, outbound_daily_views, product_views, views
 
 
-from hello import location_directory
+from hello import location_directory, overage_views
 
 urlpatterns = [
     path("", views.home, name="home"),
@@ -64,6 +64,9 @@ urlpatterns = [
         name="inbound_receive",
     ),
     path("inventory/", views.inventory_list, name="inventory_list"),
+    path("inventory/overage/", overage_views.stock_list, name="overage_stock"),
+    path("inventory/overage/lookup/", overage_views.stock_lookup, name="overage_stock_lookup"),
+    path("inventory/overage/movement/", overage_views.stock_movement, name="overage_stock_movement"),
     path("inventory/warehouse-visualization/", views.warehouse_visualization, name="warehouse_visualization"),
     path("inventory/warehouse-visualization/<int:warehouse_id>/locks/", views.warehouse_location_locks,
          name="warehouse_location_locks"),

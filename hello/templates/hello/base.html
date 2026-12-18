@@ -120,10 +120,31 @@
         url.searchParams.delete('wms_tab');
         return url.pathname + url.search + url.hash;
     };
+    const inboundListPath = "{% url 'inbound_list' %}";
     const outboundListPath = "{% url 'fba_outbound_list' %}";
+    const relabelListPath = "{% url 'fba_relabel_list' %}";
+    const snapshotListPath = "{% url 'inventory_snapshot_list' %}";
+    const orderListTitles = new Map([
+        [snapshotListPath, "库存快照"],
+        [inboundListPath, '入库单'], [outboundListPath, '出库单'], [relabelListPath, '换标单'],
+    ]);
+    const directoryListTitles = new Map([
+        ["{% url 'location_directory' %}", "库位"],
+        ["{% url 'zone_directory' %}", "库区"],
+    ]);
+    const importReturns = new Map([
+        ["{% url 'inbound_import' %}", inboundListPath],
+        ["{% url 'fba_outbound_import' %}", outboundListPath],
+        ["{% url 'fba_relabel_import' %}", relabelListPath],
+        ["{% url 'inventory_snapshot_import' %}", snapshotListPath],
+    ]);
     const tabKey = raw => {
         const url = new URL(raw, location.href);
-        return url.pathname === '/' || url.pathname === outboundListPath
+        if (directoryListTitles.has(url.pathname)) {
+            url.searchParams.delete('page');
+            url.searchParams.sort();
+        }
+        return url.pathname === '/' || orderListTitles.has(url.pathname)
             ? url.pathname : stripFrameFlag(url.href);
     };
     const safeTitle = link => (link.innerText || link.getAttribute('aria-label') || 'WMS 页面').trim().replace(/\s+/g, ' ').slice(0, 60);
@@ -137,15 +158,19 @@
     const profileEndpoint = "{% url 'profile' %}";
     restoredTabs = restoredTabs.filter(tab => tab && typeof tab.url === 'string'
         && typeof tab.title === 'string' && tab.url.split(/[?#]/)[0] !== profileEndpoint).slice(0, 20);
-    // Older sessions can have both filtered and unfiltered copies of this list.
-    const outboundCopies = restoredTabs.filter(tab => tabKey(tab.url) === outboundListPath);
-    if (outboundCopies.length > 1) {
-        const keep = outboundCopies.find(tab => stripFrameFlag(tab.url) === activeKey)
-            || outboundCopies.find(tab => new URL(tab.url, location.href).search)
-            || outboundCopies[0];
+    // Collapse duplicate list tabs left by older versions, keeping the active filter if possible.
+    const directoryKeys = restoredTabs
+        .filter(tab => directoryListTitles.has(new URL(tab.url, location.href).pathname))
+        .map(tab => tabKey(tab.url));
+    for (const listPath of new Set([...orderListTitles.keys(), ...directoryKeys])) {
+        const copies = restoredTabs.filter(tab => tabKey(tab.url) === listPath);
+        if (copies.length < 2) continue;
+        const keep = copies.find(tab => stripFrameFlag(tab.url) === activeKey)
+            || copies.find(tab => new URL(tab.url, location.href).search)
+            || copies[0];
         let inserted = false;
         restoredTabs = restoredTabs.flatMap(tab => {
-            if (tabKey(tab.url) !== outboundListPath) return [tab];
+            if (tabKey(tab.url) !== listPath) return [tab];
             if (inserted) return [];
             inserted = true;
             return [keep];
@@ -184,7 +209,8 @@
         if (url.origin !== location.origin) return;
         const isHome = url.pathname === '/';
         if (url.pathname === "{% url 'inbound_daily_report' %}") title = '入库日报';
-        if (url.pathname === outboundListPath) title = '出库单';
+        if (orderListTitles.has(url.pathname)) title = orderListTitles.get(url.pathname);
+        if (directoryListTitles.has(url.pathname)) title = directoryListTitles.get(url.pathname);
         if (isHome) {
             url.search = '';
             url.hash = '';
@@ -232,6 +258,30 @@
                     if (current.origin !== location.origin) return;
                     const currentUrl = stripFrameFlag(current.href);
                     const previousPath = new URL(tab.url, location.href).pathname;
+                    const importDestination = importReturns.get(previousPath);
+                    if (importDestination && (current.pathname === importDestination
+                        || child.document.querySelector('[data-wms-import-complete]')
+                            ?.getAttribute('data-wms-import-complete') === importDestination)) {
+                        const wasActive = activeId === tab.id;
+                        tab.dirty = false;
+                        const existing = tabs.find(item => item.id !== tab.id && tabKey(item.url) === importDestination);
+                        if (existing) {
+                            existing.frame.contentWindow.location.reload();
+                            closeTab(tab.id);
+                            if (wasActive) selectTab(existing.id);
+                        } else {
+                            tab.url = current.pathname === importDestination ? currentUrl : importDestination;
+                            tab.title = orderListTitles.get(importDestination);
+                            tab.frame.title = tab.title;
+                            tab.button.querySelector('.wms-tab-label').textContent = tab.title;
+                            if (current.pathname !== importDestination) {
+                                child.location.replace(withFrameFlag(importDestination));
+                            }
+                            if (wasActive) selectTab(tab.id);
+                            else save();
+                        }
+                        return;
+                    }
                     const cameFromInboundEditor = previousPath === '/inbound/create/'
                         || /^\/inbound\/\d+\/items\/create\/$/.test(previousPath);
                     const cameFromProductImport = previousPath === '/products/import/'

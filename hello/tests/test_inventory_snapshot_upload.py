@@ -33,8 +33,9 @@ class InventorySnapshotUploadTests(TestCase):
             "workbook": SimpleUploadedFile(name, content if content is not None else self.file_bytes(), content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
         })
 
-    def confirm(self, response):
-        return self.client.post(reverse("inventory_snapshot_import"), {
+    def confirm(self, response, *, workspace=False):
+        url = reverse("inventory_snapshot_import")
+        return self.client.post(url + ("?wms_tab=1" if workspace else ""), {
             "action": "confirm", "token": response.context["token"],
         })
 
@@ -55,12 +56,15 @@ class InventorySnapshotUploadTests(TestCase):
 
         imported = self.confirm(preview)
         snapshot = InventorySnapshot.objects.get()
-        self.assertEqual(imported.status_code, 200)
+        self.assertContains(imported, "导入成功")
+        target = reverse("inventory_snapshot_list")
+        self.assertContains(imported, f'href="{target}"')
+        inventory_list = self.client.get(target)
         self.assertEqual(snapshot.snapshot_no, "20261209221051")
         self.assertEqual(snapshot.source_file, "Export_20261209221051.xlsx")
         self.assertEqual(snapshot.rows.count(), 1)
         self.assertEqual(Inventory.objects.count(), live_before)
-        self.assertContains(imported, reverse("inventory_snapshot_detail", args=[snapshot.pk]))
+        self.assertContains(inventory_list, reverse("inventory_snapshot_detail", args=[snapshot.pk]))
         detail = self.client.get(reverse("inventory_snapshot_detail", args=[snapshot.pk]))
         self.assertEqual(detail.status_code, 200)
         self.assertContains(detail, "SKU-1")
@@ -78,6 +82,18 @@ class InventorySnapshotUploadTests(TestCase):
         self.assertContains(duplicate_result, "此前已导入")
         self.assertEqual(InventorySnapshot.objects.count(), 1)
         self.assertEqual(InventorySnapshotRow.objects.count(), 2)
+
+    def test_workspace_success_waits_for_the_return_button(self):
+        target = reverse("inventory_snapshot_list") + "?wms_tab=1"
+        imported = self.confirm(self.upload(), workspace=True)
+        self.assertContains(imported, "导入成功")
+        self.assertNotContains(imported, "data-wms-import-complete=")
+        self.assertContains(
+            imported,
+            f'<a class="btn btn-primary" data-wms-same-tab href="{target}">返回库存快照</a>',
+            html=True,
+        )
+        self.assertContains(self.client.get(target), InventorySnapshot.objects.get().snapshot_no)
 
     def test_invalid_extension_size_and_workbook_content_are_rejected(self):
         bad_extension = self.upload(b"not xlsx", "file_20261209221052.csv")

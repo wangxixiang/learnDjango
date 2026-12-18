@@ -209,6 +209,37 @@ class InboundDailyReportTest(TestCase):
             {code for code, _local_dt in expected},
         )
 
+    def test_both_exception_tables_show_berlin_operation_times_and_allow_missing_times(self):
+        signed_only = self.make_order(
+            "TIMES-SIGNED", InboundStatus.SIGNED,
+            datetime(2026, 12, 18, 8, 15, tzinfo=datetime_timezone.utc), [(8, 0, 0)],
+        )
+        completed = self.make_order(
+            "TIMES-COMPLETED", InboundStatus.PUTAWAYED,
+            datetime(2026, 12, 18, 9, 15, tzinfo=datetime_timezone.utc), [(8, 7, 7)],
+        )
+        InboundOrder.objects.filter(pk=completed.pk).update(
+            counting_at=datetime(2026, 12, 18, 10, 30, tzinfo=datetime_timezone.utc),
+            putaway_at=datetime(2026, 12, 18, 11, 45, tzinfo=datetime_timezone.utc),
+        )
+        response = self.report({"start_date": "2026-12-18", "end_date": "2026-12-18"})
+        self.assertContains(response, 'id="inbound-report-snapshot" data-start="2026-12-18" data-end="2026-12-18"')
+        self.assertContains(response, 'data-snapshot-button')
+        self.assertContains(response, "生成快照")
+        self.assertContains(response, "hello/vendor/html2canvas-1.4.1.min.js")
+        self.assertContains(response, "hello/report-snapshot.js")
+        for heading in ("当日操作概况", "当日漏操作列表", "当日件数不一致列表"):
+            self.assertContains(response, heading, count=1)
+        for label in ("签收时间", "清点时间", "上架时间"):
+            self.assertContains(response, f'<th class="text-nowrap">{label}</th>', count=2, html=True)
+        tables = response.content.decode().split("<tbody>")
+        signed_row = next(row for row in tables[1].split("</tr>") if signed_only.code in row)
+        self.assertIn('>2026-12-18 09:15:00</td>', signed_row)
+        self.assertEqual(signed_row.count('<td class="text-nowrap"></td>'), 2)
+        completed_row = next(row for row in tables[2].split("</tr>") if completed.code in row)
+        for value in ("10:15:00", "11:30:00", "12:45:00"):
+            self.assertIn(f'>2026-12-18 {value}</td>', completed_row)
+
     def test_orders_without_signed_at_are_excluded(self):
         signed = self.local_time(2026, 12, 13).astimezone(datetime_timezone.utc)
         self.make_order("HAS-SIGNED-AT", InboundStatus.SIGNED, signed, [(1, 0, 0)])

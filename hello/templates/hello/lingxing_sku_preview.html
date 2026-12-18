@@ -31,7 +31,16 @@
     </section>
     {% endif %}
     {% if conflict_codes %}<p class="text-danger">冲突的客户代码：{{ conflict_codes|join:"、" }}。这些记录不计入已有或疑似新增。</p>{% endif %}
-    <h2 class="h6 mt-3">保存前核对</h2>
+    <div class="d-flex align-items-center flex-wrap gap-3 mt-3 mb-2"><h2 class="h5 mb-0">保存前核对</h2>
+    {% if nonce %}
+    <form method="post" class="d-inline" action="{% url 'lingxing_sku_preview' %}{% if request.GET.wms_tab %}?wms_tab=1{% endif %}">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="save">
+      <input type="hidden" name="nonce" value="{{ nonce }}">
+      {% include "hello/import_submit_button.html" with label="保存 SKU" busy="正在保存 SKU…" variant="btn-primary" only %}
+    </form>
+    {% endif %}
+    </div>
     <p>仅保存下列明确列出的变更。空值不覆盖本地数据，FNSKU 只补不删，库存、入库单、申报和危险品资料不变。</p>
     <p>无变化 {{ unchanged }} 条。{% for reason, count in save_skipped.items %}跳过 {{ reason }} {{ count }} 条。{% endfor %}</p>
     {% for group in groups %}
@@ -53,15 +62,10 @@
     {% endfor %}
     <p>本次仅预览，未写入商品、库存或入库单。</p>
     {% endif %}
-    {% if nonce %}
-    <form method="post" class="d-inline" action="{% url 'lingxing_sku_preview' %}{% if request.GET.wms_tab %}?wms_tab=1{% endif %}">
-      {% csrf_token %}
-      <input type="hidden" name="action" value="save">
-      <input type="hidden" name="nonce" value="{{ nonce }}">
-      <button class="btn btn-primary me-2" type="submit">保存 SKU</button>
-    </form>
-    {% endif %}
     <a class="btn btn-outline-secondary" href="{% url 'customer_product_list' %}{% if request.GET.wms_tab %}?wms_tab=1{% endif %}">返回商品管理</a>
   </div></div>
 </div>
+{% endblock %}
+{% block extra_js %}{{ block.super }}
+{% if nonce %}{% include "hello/import_submit_feedback.html" %}{% endif %}
 {% endblock %}

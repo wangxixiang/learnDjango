@@ -110,8 +110,16 @@ class OutboundDailyReportTests(TestCase):
         self.assertContains(res, 'data-copy-target="carton-labels-order-codes" disabled')
         self.assertNotContains(res, '<th scope="col">状态</th>', html=True)
         self.assertContains(res, "出库日报")
+        self.assertContains(res, 'id="outbound-report-snapshot"')
+        self.assertContains(res, "生成快照", count=1)
+        self.assertContains(res, "hello/report-snapshot.js")
+        self.assertContains(res, "data-snapshot-download")
         self.assertNotContains(res, "按日汇总")
         self.assertNotContains(res, "查看所选范围全部单据")
+        self.assertNotContains(res, "旧单也显示")
+        self.assertNotContains(res, "按德国当地提交时间")
+        self.assertNotContains(res, "按德国当地贴箱标时间")
+        self.assertContains(res, "按德国当地实际出库时间", count=1)
         self.assertContains(res, 'class="row row-cols-2 row-cols-md-4 g-3 outbound-report-summary"')
         for label in ("开始处理单数", "开始处理件数", "贴箱标单数", "贴箱标件数", "贴箱标箱数",
                       "出库单数", "出库件数", "出库箱数"):

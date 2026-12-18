@@ -28,6 +28,18 @@ def compact_measurement(value):
         return compact_decimal(value)
     return _DECIMAL_PART.sub(lambda m: _strip_fraction_zeros(m.group()), value)
 
+_COLUMN_UNITS = {"cm": r"cm|厘米", "kg": r"kg|千克|公斤"}
+
+
+def compact_measurement_in_column(value, unit):
+    """Suppress a matching header unit; leave a different source unit explicit."""
+    result = compact_measurement(value)
+    units = _COLUMN_UNITS.get(unit)
+    if not units or not isinstance(result, str):
+        return result
+    return re.sub(rf"(?<=[0-9])\s*(?:{units})\s*$", "", result, flags=re.IGNORECASE)
+
+
 _KG_WEIGHT = re.compile(r"\s*([0-9]+(?:\.[0-9]+)?)\s*kg\s*", re.IGNORECASE)
 
 

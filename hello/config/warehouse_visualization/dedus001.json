@@ -1,6 +1,8 @@
 {
   "schema_version": 1,
   "warehouse_code": "DEDUS001",
+  "defective_floor_zone": "NG",
+  "overage_floor_zone": "OV",
   "layout_source_note": "Based on the supplied warehouse workbook and layout references; H103 is included between H104 and H102.",
   "pillar_source_note": "The system board marks four two-column pillars on H107 at columns 1-2, 20-21, 39-40, and 55-56 (40 layer slots total). The workbook top-view and flat-view sheets show conflicting pillar positions; see implementation notes before treating the disputed coordinates as final.",
   "column_count": 66,

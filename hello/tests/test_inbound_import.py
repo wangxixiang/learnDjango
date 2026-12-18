@@ -2,6 +2,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import IntegrityError, transaction
 from django.test import TestCase
 from django.urls import reverse
@@ -66,6 +67,20 @@ class InboundInventoryPropertyImportTests(TestCase):
         path = Path(temp_dir.name) / "InboundProperties.xlsx"
         path.write_bytes(make_workbook(rows, headers=self.headers))
         return precheck_inbound_import(path, path.name, self.user)
+
+    def test_successful_workbench_import_returns_to_inbound_list(self):
+        url = reverse("inbound_import") + "?wms_tab=1"
+        data = make_workbook([self.make_row("正品")], headers=self.headers)
+        preview = self.client.post(url, {
+            "action": "upload", "workbook": SimpleUploadedFile("inbound.xlsx", data),
+        })
+        self.assertEqual(preview.context["preview"]["error_count"], 0)
+        self.assertNotContains(preview, 'data-wms-import-complete="')
+        failed = self.client.post(url, {"action": "confirm", "token": "invalid"})
+        self.assertNotContains(failed, 'data-wms-import-complete="', status_code=400)
+        done = self.client.post(url, {"action": "confirm", "token": preview.context["token"]})
+        self.assertContains(done, 'data-wms-import-complete="' + reverse("inbound_list") + '"')
+        self.assertTrue(InboundOrder.objects.filter(code="IN-PROPERTY-001").exists())
 
     def test_imports_good_and_defective_rows_for_same_product(self):
         preview = self.precheck([self.make_row("正品"), self.make_row("次品")])

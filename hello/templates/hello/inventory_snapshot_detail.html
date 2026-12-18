@@ -5,11 +5,13 @@
 {% block extra_css %}
 {{ block.super }}
 <style>
-  .snapshot-detail-filter-grid { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: .5rem; align-items: end; }
+  .snapshot-detail-filter-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)) minmax(max-content, 1fr) minmax(max-content, 1fr); gap: .5rem; align-items: end; }
+  .snapshot-detail-volume-filter .form-label { white-space: nowrap; }
+  .snapshot-detail-volume-filter .form-control { inline-size: 0; min-inline-size: 100%; }
   .snapshot-detail-table-scroll.has-more-than-twenty { max-height: min(41rem, calc(100dvh - 12rem)); overflow: auto; }
   .snapshot-detail-table-scroll.has-more-than-twenty thead th { position: sticky; top: 0; z-index: 2; background: #f8f9fa; }
-  @media (max-width: 1199.98px) { .snapshot-detail-filter-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-  @media (max-width: 767.98px) { .snapshot-detail-filter-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 1199.98px) { .snapshot-detail-filter-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) repeat(2, minmax(max-content, 1fr)); } }
+  @media (max-width: 767.98px) { .snapshot-detail-filter-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .snapshot-detail-volume-filter { grid-column: 1 / -1; } }
 </style>
 {% endblock %}
 {% block content %}
@@ -36,7 +38,7 @@
           <input class="form-control" id="snapshot-sku" name="sku" value="{{ sku_filter }}">
         </div>
         <div>
-          <label class="form-label" for="snapshot-fn-sku">fnSku</label>
+          <label class="form-label" for="snapshot-fn-sku">FNSKU</label>
           <input class="form-control" id="snapshot-fn-sku" name="fn_sku" value="{{ fn_sku_filter }}">
         </div>
         <div>
@@ -57,7 +59,7 @@
           <label class="form-label" for="snapshot-unboxed-limit">未装箱库存数小于</label>
           <input class="form-control" id="snapshot-unboxed-limit" type="number" min="1" step="1" name="unboxed_lt" value="{{ unboxed_limit_filter }}">
         </div>
-        <div>
+        <div class="snapshot-detail-volume-filter">
           <label class="form-label" for="snapshot-volume-limit">未装箱库存体积（m³）小于</label>
           <input class="form-control" id="snapshot-volume-limit" type="number" min="0" step="any" name="unboxed_volume_lt" value="{{ volume_limit_filter }}">
         </div>
@@ -72,7 +74,7 @@
   <div class="card wms-natural-height-pagination">
     <div class="table-responsive snapshot-detail-table-scroll{% if page_obj.object_list|length > 20 %} has-more-than-twenty{% endif %}">
       <table class="table table-striped table-hover align-middle mb-0">
-        <thead><tr><th>fnSku</th><th>sku</th><th>productName</th><th>Customer/客户</th><th>Location/库位</th><th>Area/库区</th><th>Stock Property/库存属性</th><th>Total Stock/总库存</th><th>Unboxed Inventory/未装箱库存</th><th>Locked Inventory/锁定库存</th><th>未装箱库存体积（m³）</th></tr></thead>
+        <thead><tr><th>FNSKU</th><th>SKU</th><th>productName</th><th>Customer/客户</th><th>Location/库位</th><th>Area/库区</th><th>Stock Property/库存属性</th><th>Total Stock/总库存</th><th>Unboxed Inventory/未装箱库存</th><th>Locked Inventory/锁定库存</th><th>未装箱库存体积（m³）</th></tr></thead>
         <tbody>
           {% for row in page_obj %}
           <tr><td>{{ row.source_fn_sku }}</td><td>{{ row.source_sku }}</td><td>{{ row.source_product_name }}</td><td>{{ row.source_customer }}</td><td>{{ row.source_location }}</td><td>{{ row.source_area }}</td><td>{{ row.source_stock_property }}</td><td>{{ row.source_total_stock|floatformat:"0" }}</td><td>{{ row.source_unboxed_inventory|floatformat:"0" }}</td><td>{{ row.source_locked_inventory|floatformat:"0" }}</td><td>{% if row.unboxed_volume is None %}—{% else %}{{ row.unboxed_volume|floatformat:6 }}{% endif %}</td></tr>

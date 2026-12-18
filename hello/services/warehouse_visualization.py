@@ -8,7 +8,7 @@ import re
 
 from django.db.models import Q
 
-from hello.models import InventorySnapshotRow, Location
+from hello.models import InventorySnapshotRow, Location, WarehouseZone
 from hello.snapshot_import import SnapshotAssociationResolver
 
 
@@ -35,6 +35,12 @@ def load_layout_config(warehouse_code):
         raise VisualizationConfigError("仓库布局 JSON 无法读取。") from error
     if config.get("warehouse_code") != warehouse_code:
         raise VisualizationConfigError("布局配置中的仓库编码不匹配。")
+    for key in ("defective_floor_zone", "overage_floor_zone"):
+        floor_zone = config.get(key)
+        if floor_zone is not None and (not isinstance(floor_zone, str) or not re.fullmatch(r"[A-Z]{1,8}", floor_zone)):
+            raise VisualizationConfigError("地堆库区编码无效。")
+    if config.get("overage_floor_zone") and config["overage_floor_zone"] == config.get("defective_floor_zone"):
+        raise VisualizationConfigError("地堆库区编码不可重复。")
     if config.get("column_count") != 66 or config.get("level_count") != 5:
         raise VisualizationConfigError("布局配置必须声明 66 列和 5 层。")
     try:
@@ -143,19 +149,61 @@ def lockable_layout_codes(config):
     return {code for code, slot in _layout_slot_codes(config).items() if not slot["unavailable"]}
 
 
+def _floor_zone_specs(config):
+    for kind, zone_type, suffix in (
+        ("defective_floor", WarehouseZone.ZoneType.DEFECTIVE, "次品"),
+        ("overage_floor", WarehouseZone.ZoneType.OVERAGE, "盘盈"),
+    ):
+        if prefix := config.get(f"{kind}_zone"):
+            yield kind, prefix, zone_type, prefix + suffix
+
+
+def _matches_floor_zone(location, prefix, zone_type):
+    zone = location.warehouse_zone
+    return (
+        location.location_type == Location.LocationType.FLOOR
+        and zone is not None
+        and zone.warehouse_id == location.warehouse_id
+        and zone.code == prefix
+        and zone.zone_type == zone_type
+        and re.fullmatch(re.escape(prefix) + r"[0-9]{2,4}", location.code) is not None
+    )
+
+
+def is_plan_floor_location(config, location):
+    return any(_matches_floor_zone(location, prefix, zone_type)
+               for _, prefix, zone_type, _ in _floor_zone_specs(config))
+
+
 def build_snapshot_payload(snapshot, warehouse, config):
     """Aggregate snapshot rows into configured locations; never read live Inventory."""
-    location_by_code = {
-        location.code.strip().casefold(): location
-        for location in Location.objects.filter(warehouse=warehouse)
-        if LOCATION_RE.fullmatch(location.code)
-    }
+    floor_specs = list(_floor_zone_specs(config))
+    locations = Location.objects.filter(warehouse=warehouse)
+    if floor_specs:
+        locations = locations.select_related("warehouse_zone")
+    location_by_code = {}
+    floor_codes = defaultdict(list)
+    for location in locations:
+        floor_kind = next((kind for kind, prefix, zone_type, _ in floor_specs
+                           if _matches_floor_zone(location, prefix, zone_type)), None)
+        if floor_kind:
+            floor_codes[floor_kind].append(location.code)
+        if floor_kind or LOCATION_RE.fullmatch(location.code):
+            location_by_code[location.code.strip().casefold()] = location
+    floor_groups = [
+        {"kind": kind, "prefix": prefix, "label": label,
+         "codes": sorted(floor_codes[kind], key=lambda code: (int(code[len(prefix):]), code))}
+        for kind, prefix, _, label in floor_specs if floor_codes[kind]
+    ]
     all_slot_definitions = _layout_slot_codes(config)
     nonstorage_codes = _nonstorage_codes(config)
     slot_definitions = {
         code: definition for code, definition in all_slot_definitions.items()
         if code.strip().casefold() in location_by_code or definition["unavailable"]
     }
+    for group in floor_groups:
+        for code in group["codes"]:
+            slot_definitions[code] = {"code": code, "kind": group["kind"], "unavailable": False}
     warehouse_source_match = (
         Q(source_warehouse__iexact=warehouse.code)
         | Q(source_warehouse__iexact=warehouse.name)
@@ -206,11 +254,9 @@ def build_snapshot_payload(snapshot, warehouse, config):
         if code in nonstorage_codes:
             excluded["structural_nonstorage"] += 1
             continue
-        if LOCATION_RE.fullmatch(code) is None:
-            excluded["outside_layout"] += 1
-            continue
         if code not in slot_definitions:
-            excluded["missing_location"] += 1
+            reason = "missing_location" if LOCATION_RE.fullmatch(code) else "outside_layout"
+            excluded[reason] += 1
             continue
 
         # A conflicting stored relationship is not repaired or guessed at display time.
@@ -267,8 +313,10 @@ def build_snapshot_payload(snapshot, warehouse, config):
         total_volume = sum((item["_occupied_volume_decimal"] for item in items), Decimal("0"))
         if definition["unavailable"]:
             status = "unavailable"
-        elif total_volume == 0:
+        elif total_quantity == 0:
             status = "empty"
+        elif definition.get("kind") in {"defective_floor", "overage_floor"}:
+            status = "occupied_floor"
         elif total_volume <= yellow:
             status = "normal"
         elif total_volume <= red:
@@ -298,6 +346,7 @@ def build_snapshot_payload(snapshot, warehouse, config):
             "snapshot_at": snapshot.snapshot_at.isoformat(),
         },
         "slots": slots,
+        "floor_groups": floor_groups,
         "customers": sorted(
             {item["customer_key"]: item["customer"] for slot in slots.values() for item in slot["items"]}.items(),
             key=lambda item: item[1].casefold(),

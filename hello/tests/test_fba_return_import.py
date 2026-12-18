@@ -125,6 +125,10 @@ class FBAReturnImportTests(TestCase):
     def test_import_both_and_cross_link_without_double_count_or_stock_change(self):
         pre = self.preview("fba_outbound", outbound())
         self.assertContains(pre, "确认导入")
+        header = pre.content.decode().split('预检查结果', 1)[1].split('</div>', 1)[0]
+        self.assertIn('确认导入', header)
+        self.assertIn('正在导入…', header)
+        self.assertContains(pre, 'data-import-spinner aria-hidden="true"', count=2)
         self.assertEqual(pre.context["preview"]["error_count"], 0)
         self.assertFalse(FBAReturnDocument.objects.exists())
         self.assertEqual(self.confirm("fba_outbound", pre).status_code, 302)
@@ -144,14 +148,22 @@ class FBAReturnImportTests(TestCase):
         products_section = detail.content.decode().split(">商品明细", 1)[1].split(">装箱明细", 1)[0]
         self.assertIn("<span>2 SKU</span><span>10 件</span>", products_section)
         self.assertIn(">25.4 kg</span>", products_section)
+        for section in (products_section, packing_section):
+            for sku in ("A", "B"):
+                self.assertEqual(section.count(f'data-copy-text="{sku}"'), 1)
         self.assertNotIn("<details", packing_section)
         self.assertNotIn("新条码标签文件", packing_section)
         self.assertContains(detail, "<th>新 FNSKU</th>", html=True)
-        self.assertContains(detail, "60x40.25x40 cm")
-        self.assertContains(detail, "12.7 kg")
+        self.assertContains(detail, '<th scope="col">尺寸（cm）</th>', html=True)
+        self.assertContains(detail, '<th scope="col">重量（kg）</th>', html=True)
+        self.assertIn('>60x40.25x40</td>', packing_section)
+        self.assertIn('>12.7</td>', packing_section)
+        self.assertNotIn("60x40.25x40 cm", packing_section)
+        self.assertNotIn("12.7 kg", packing_section)
         self.assertNotContains(detail, "12.700 kg")
         self.assertContains(detail, 'rowspan="2"', count=4)
-        self.assertContains(detail, '<th scope="col">箱内数量</th>', html=True)
+        self.assertContains(detail, '<th scope="col">箱内件数</th>', html=True)
+        self.assertContains(detail, '<th scope="col">新FNSKU</th>', html=True)
         self.assertContains(detail, '<td class="text-nowrap">NEW1</td>', html=True)
         self.assertContains(detail, '<td class="text-nowrap">NEW2</td>', html=True)
         label_doc = FBAReturnDocument.objects.get(kind="LABEL")
@@ -190,6 +202,11 @@ class FBAReturnImportTests(TestCase):
         self.assertLess(body.index(">出库时间<"), body.index(">基本信息<"))
         self.assertNotContains(response, "领星 FBA 出库单 ·")
         self.assertContains(response, 'class="outbound-step is-done"', count=2)
+        self.assertContains(response, 'data-copy-text="FRO-TIME"')
+        self.assertLess(body.index(">FRO-TIME</h1>"), body.index('data-copy-text="FRO-TIME"'))
+        self.assertLess(body.index('data-copy-text="FRO-TIME"'), body.index('badge text-bg-secondary fs-6'))
+        for label in ("基本信息", "商品明细", "装箱明细"):
+            self.assertContains(response, f'<h2 class="outbound-section-title">{label}</h2>', html=True)
         info = body.split(">基本信息<", 1)[1].split("</dl>", 1)[0]
         self.assertIn('<dl class="outbound-info mb-0">', info)
         for label in ("客户", "出库方式", "总件数 / 总箱数", "FBA 货件 / 参考单号", "物流渠道 / 跟踪号"):
@@ -424,6 +441,15 @@ class FBAReturnImportTests(TestCase):
         self.assertContains(listing, '<td class="text-nowrap">需要</td><td>0099、NEW2</td>', html=True, count=1)
         row = next(doc for doc in listing.context["page_obj"] if doc.code == "FRO-NEW")
         self.assertEqual(row.fnskus, ["OLD1", "OLD2", "OLD3"])
+        badge = '<span class="badge text-bg-danger fs-6">需要换标</span>'
+        for doc in listing.context["page_obj"]:
+            detail = self.client.get(reverse("fba_outbound_detail", args=[doc.pk]))
+            if doc == row:
+                self.assertContains(detail, badge, html=True)
+                body = detail.content.decode()
+                self.assertLess(body.index('badge text-bg-secondary fs-6'), body.index(badge))
+            else:
+                self.assertNotContains(detail, badge, html=True)
         self.assertContains(listing, '<td class="text-nowrap"></td><td></td>', html=True, count=2)
         self.assertNotContains(self.client.get(reverse("fba_relabel_list")), '<th scope="col">新条码</th>', html=True)
 

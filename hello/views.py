@@ -32,6 +32,7 @@ from hello.services.warehouse_visualization import (
     VisualizationConfigError,
     build_snapshot_payload,
     lockable_layout_codes,
+    is_plan_floor_location,
     load_layout_config,
 )
 
@@ -623,7 +624,9 @@ def inbound_import(request):
             discard_staged_upload(token)
             request.session.pop(token_key, None)
             request.session.pop(name_key, None)
-            return render(request, "hello/inbound_import.html", {"success": True, "imported_count": imported_count, "preview": preview, "max_upload_bytes": MAX_UPLOAD_BYTES})
+            if request.GET.get("wms_tab") == "1":
+                return render(request, "hello/inbound_import.html", {"success": True, "imported_count": imported_count})
+            return redirect("inbound_list")
         except (ValidationError, InboundImportError) as error:
             discard_staged_upload(token)
             request.session.pop(token_key, None)
@@ -759,7 +762,9 @@ def warehouse_location_locks(request, warehouse_id):
             config = load_layout_config(warehouse.code)
         except VisualizationConfigError:
             return JsonResponse({"error": "当前仓库布局不可用。"}, status=400)
-        if not config or code not in lockable_layout_codes(config):
+        if not config or (
+            code not in lockable_layout_codes(config) and not is_plan_floor_location(config, location)
+        ):
             return JsonResponse({"error": "该库位不可锁定。"}, status=400)
     return JsonResponse(change_location_lock(warehouse, location, request.user, action == "lock"))
 
@@ -963,7 +968,7 @@ def inventory_snapshot_import(request):
             request.session.pop("snapshot_upload_filename", None)
             return render(request, "hello/inventory_snapshot_import.html", {
                 "success": True, "snapshot": snapshot, "imported_count": successful_rows,
-                "already_imported": already_imported, "max_upload_bytes": MAX_UPLOAD_BYTES,
+                "already_imported": already_imported,
             })
         except ValidationError as error:
             return render(request, "hello/inventory_snapshot_import.html", {

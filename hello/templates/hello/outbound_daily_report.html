@@ -1,12 +1,13 @@
 {% extends "hello/base.html" %}
-{% load tz %}
+{% load tz static %}
 {% block title %}出库日报{% endblock %}
 {% block page_title %}出库日报{% endblock %}
 {% block content %}
 <style>
   @media (min-width: 1400px) { .outbound-report-summary > .col { flex: 0 0 auto; width: 12.5%; } }
 </style>
-<div class="container-fluid">
+<div class="container-fluid" id="outbound-report-snapshot" data-start="{{ start }}" data-end="{{ end }}" data-report-snapshot>
+  <h1 class="h4 mb-3" data-snapshot-title hidden>出库日报</h1>
   <div class="card mb-3">
     <div class="card-body">
       <form method="get" action="{{ base }}" class="row g-2 align-items-end">
@@ -22,7 +23,8 @@
         <div class="col-6 col-md-4 col-lg"><label class="form-label" for="report-channel">物流渠道</label><select class="form-select" id="report-channel" name="channel">
           <option value="">全部</option>{% for value, label in channels %}<option value="{{ value }}"{% if value == channel %} selected{% endif %}>{{ label }}</option>{% endfor %}
         </select></div>
-        <div class="col-auto"><button type="submit" class="btn btn-primary">搜索</button> <a class="btn btn-outline-secondary" data-wms-same-tab href="{{ reset_url }}">重置</a></div>
+        <div class="col-auto"><button type="submit" class="btn btn-primary">搜索</button> <a class="btn btn-outline-secondary" data-wms-same-tab data-snapshot-ui href="{{ reset_url }}">重置</a></div>
+        <div class="col-auto ms-auto d-flex flex-wrap gap-2 align-items-center">{% include "hello/report_snapshot_controls.html" %}</div>
       </form>
       {% if date_error %}<p class="alert alert-warning mt-3 mb-0">{{ date_error }} 当前显示今天。</p>{% endif %}
       <p class="text-body-secondary small mt-3 mb-0">德国时间 · 最近一次出库导入：{% if last_import %}{{ last_import|timezone:"Europe/Berlin"|date:"Y-m-d H:i" }}{% else %}暂无{% endif %}</p>
@@ -32,7 +34,6 @@
   <section class="mb-4" aria-labelledby="outbound-overview-heading">
     <div class="d-flex flex-wrap align-items-baseline gap-2 mb-3">
       <h2 class="h5 mb-0" id="outbound-overview-heading">当日操作概况</h2>
-      <span class="small text-body-secondary">{{ start }} 至 {{ end }}</span>
     </div>
     <div class="row row-cols-2 row-cols-md-4 g-3 outbound-report-summary">
       {% include "hello/outbound_report_summary_card.html" with label="开始处理单数" value=started.orders only %}
@@ -59,11 +60,11 @@
   {% for section in sections %}
   <section class="card mb-3" id="{{ section.id }}" aria-labelledby="{{ section.id }}-heading">
     <div class="card-header">
-      <div class="d-flex align-items-center gap-2 flex-wrap mb-1">
+      <div class="d-flex align-items-center gap-2 flex-wrap{% if section.mode == 'shipped' %} mb-1{% endif %}">
         <h2 class="h5 mb-0" id="{{ section.id }}-heading">{{ section.title }}（共 {{ section.orders|length }} 单）</h2>
         <button class="btn btn-outline-secondary btn-sm" type="button" data-copy-target="{{ section.id }}-order-codes"{% if not section.copy_codes %} disabled{% endif %}><i class="bi bi-clipboard me-1" aria-hidden="true"></i>复制全部单号</button>
       </div>
-      <p class="small text-body-secondary mb-0">{% if section.mode == "shipped" %}{{ start }} 至 {{ end }} · 按德国当地实际出库时间{% elif section.mode == "started" %}{{ start }} 至 {{ end }} · 按德国当地提交时间{% elif section.mode == "labels" %}{{ start }} 至 {{ end }} · 按德国当地贴箱标时间{% else %}当前状态 · 旧单也显示{% endif %}</p>
+      {% if section.mode == "shipped" %}<p class="small text-body-secondary mb-0">{{ start }} 至 {{ end }} · 按德国当地实际出库时间</p>{% endif %}
     </div>
     <textarea id="{{ section.id }}-order-codes" class="d-none" aria-hidden="true" readonly>{{ section.copy_codes }}</textarea>
     {% include "hello/outbound_report_orders.html" with orders=section.orders flag=flag mode=section.mode only %}
@@ -71,4 +72,6 @@
   {% endfor %}
 </div>
 {% include "hello/report_clipboard.html" %}
+<script defer src="{% static 'hello/vendor/html2canvas-1.4.1.min.js' %}"></script>
+<script defer src="{% static 'hello/report-snapshot.js' %}"></script>
 {% endblock %}

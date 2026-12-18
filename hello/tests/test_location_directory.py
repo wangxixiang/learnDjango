@@ -58,6 +58,18 @@ class LocationDirectoryTests(TestCase):
                 self.assertNotContains(response, '<h1 class="h4 mb-0">')
                 self.assertNotContains(response, '<span class="badge text-bg-light border">DIR1</span>')
 
+    def test_directory_pagination_keeps_current_workspace_tab_and_filters(self):
+        for number in range(1, 23):
+            self.add_location(f"OV{number:02d}")
+        url = reverse("location_directory")
+        query = {"q": "OV", "zone": self.zone.pk, "page_size": "20", "wms_tab": "1"}
+        first = self.client.get(url, query)
+        link = f'<a data-wms-same-tab href="?q=OV&amp;zone={self.zone.pk}&amp;page_size=20&amp;wms_tab=1&amp;page=2">下一页</a>'
+        self.assertContains(first, link, html=True)
+        last = self.client.get(url, {**query, "page": 2})
+        self.assertEqual([location.code for location in last.context["page_obj"]], ["OV21", "OV22"])
+        self.assertContains(last, link.replace("page=2", "page=1").replace("下一页", "上一页"), html=True)
+
     def test_create_and_update_both_priorities(self):
         url = reverse("location_directory_create")
         payload = dict(code="NG21", warehouse_zone=self.zone.pk, location_type="FLOOR", priority=21, picking_priority=42)
@@ -104,12 +116,33 @@ class LocationDirectoryTests(TestCase):
     def test_xlsx_import_is_atomic_and_idempotent(self):
         url = reverse("location_directory_import")
         rows = [("NG", "NG21", "地堆", 21, 22), ("不良品区 (NG)", "NG22", "地堆", 22, 23)]
-        self.assertRedirects(self.client.post(url, {"file": self.transfer(rows)}), reverse("location_directory"))
-        self.assertRedirects(self.client.post(url, {"file": self.transfer(rows)}), reverse("location_directory"))
+        preview = self.client.post(url, {"action": "preview", "file": self.transfer(rows)})
+        self.assertContains(preview, "预检查结果")
+        self.assertContains(preview, "确认导入")
+        self.assertContains(preview, "data-import-spinner")
+        self.assertFalse(Location.objects.filter(warehouse=self.warehouse).exists())
+        confirm = {"action": "confirm", "token": preview.context["import_token"]}
+        self.assertRedirects(self.client.post(url, confirm), reverse("location_directory"))
+        self.assertContains(self.client.post(url, confirm), "预检查已失效")
+        repeated = self.client.post(url, {"action": "preview", "file": self.transfer(rows)})
+        self.assertContains(repeated, "没有需要新增的记录")
+        self.assertNotContains(repeated, "确认导入")
         self.assertEqual(Location.objects.filter(warehouse=self.warehouse).count(), 2)
         response = self.client.post(url, {"file": self.transfer([("NG", "NG23", "地堆", 23, 24), ("NG", "NG21", "地堆", 9, 9)])})
         self.assertContains(response, "未导入任何记录")
         self.assertFalse(Location.objects.filter(code="NG23").exists())
+
+    def test_zone_import_rechecks_the_plan_after_preview(self):
+        from hello.location_directory import ZONE_HEADERS
+        workbook = _excel(ZONE_HEADERS, [("NEW", "新库区", "存储区", "")], "库区", "zones").content
+        url = reverse("zone_directory_import")
+        preview = self.client.post(url, {"action": "preview", "file": SimpleUploadedFile("zones.xlsx", workbook)})
+        self.assertEqual(preview.context["import_preview"]["created"], 1)
+        self.assertFalse(WarehouseZone.objects.filter(warehouse=self.warehouse, code="NEW").exists())
+        WarehouseZone.objects.create(warehouse=self.warehouse, code="NEW", name="新库区", zone_type="STORAGE")
+        response = self.client.post(url, {"action": "confirm", "token": preview.context["import_token"]})
+        self.assertContains(response, "库区或库位数据已变化")
+        self.assertEqual(WarehouseZone.objects.filter(warehouse=self.warehouse, code="NEW").count(), 1)
 
     def test_stock_status_and_historical_delete_protection(self):
         stocked = self.add_location("NG21")

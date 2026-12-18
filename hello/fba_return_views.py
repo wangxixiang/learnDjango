@@ -289,8 +289,14 @@ def document_detail(request, kind, pk):
     totals = {"boxes": sum(box.count for box in boxes),
               "items": sum(box.count * line.per_box for box in boxes for line in box.items.all())}
     items = list(document.items.order_by("sku", "pk"))
+    needs_relabel = False
+    if kind == "OUT" and document.method == FBAReturnDocument.Method.FNSKU:
+        order_rows, box_rows = _relabel_barcode_rows()
+        needs_relabel = order_rows.filter(document_id=document.pk).exists() or box_rows.filter(
+            box__document_id=document.pk
+        ).exists()
     return render(request, "hello/fba_document_detail.html", {
-        **context, "doc": document, "boxes": boxes, "totals": totals,
+        **context, "doc": document, "boxes": boxes, "totals": totals, "needs_relabel": needs_relabel,
         "can_label": kind == "OUT" and document.source_status == "待出库" and warehouse.is_active
                      and has_wms_permission(request.user, "manage_outbound_carton_labels"),
         "labeled_revision": document.carton_labeled_at.isoformat() if document.carton_labeled_at else "",

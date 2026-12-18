@@ -62,7 +62,7 @@
 
         {% if warehouse and can_inventory %}
         <li class="nav-item">
-            <details class="wms-sidebar-group" id="wms-menu-stock">
+            <details class="wms-sidebar-group" id="wms-menu-stock"{% if "overage_stock" in request.resolver_match.url_name %} open{% endif %}>
                 <summary class="nav-link" aria-label="库存">
                     <i class="nav-icon bi bi-boxes" aria-hidden="true"></i>
                     <span class="wms-sidebar-group-label">库存</span>
@@ -71,6 +71,7 @@
                 <ul class="nav flex-column">
                     <li class="nav-item"><a class="nav-link" href="{% url 'inventory_snapshot_list' %}"><i class="nav-icon bi bi-camera" aria-hidden="true"></i><p>库存快照</p></a></li>
                     <li class="nav-item"><a class="nav-link" href="{% url 'warehouse_visualization' %}"><i class="nav-icon bi bi-map" aria-hidden="true"></i><p>仓库可视化</p></a></li>
+                    <li class="nav-item"><a class="nav-link" href="{% url 'overage_stock' %}"><i class="nav-icon bi bi-box-seam" aria-hidden="true"></i><p>盘盈库存</p></a></li>
                 </ul>
             </details>
         </li>

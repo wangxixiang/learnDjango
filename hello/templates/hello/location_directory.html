@@ -87,8 +87,8 @@
         </div>
         <div class="card-footer d-flex gap-3 justify-content-end align-items-center flex-wrap">
             <span class="small text-body-secondary">共 {{ page_obj.paginator.count }} 条 · 第 {{ page_obj.number }} / {{ page_obj.paginator.num_pages }} 页</span>
-            {% if page_obj.has_previous %}<a href="?{{ filter_query }}&amp;page={{ page_obj.previous_page_number }}">上一页</a>{% endif %}
-            {% if page_obj.has_next %}<a href="?{{ filter_query }}&amp;page={{ page_obj.next_page_number }}">下一页</a>{% endif %}
+            {% if page_obj.has_previous %}<a data-wms-same-tab href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}{% if request.GET.wms_tab %}wms_tab=1&amp;{% endif %}page={{ page_obj.previous_page_number }}">上一页</a>{% endif %}
+            {% if page_obj.has_next %}<a data-wms-same-tab href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}{% if request.GET.wms_tab %}wms_tab=1&amp;{% endif %}page={{ page_obj.next_page_number }}">下一页</a>{% endif %}
             <form method="get" class="d-flex gap-2 align-items-center">
                 {% for key,value in filters %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
                 <label for="directory-page-size" class="small text-nowrap">每页</label>

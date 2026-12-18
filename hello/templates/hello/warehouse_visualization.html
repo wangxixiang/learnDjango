@@ -1,16 +1,21 @@
 {% extends "hello/base.html" %}
+{% load static %}
 {% block title %}仓库可视化{% endblock %}
 {% block content_header %}{% endblock %}
 {% block extra_css %}
 {{ block.super }}
 <style>
-  .warehouse-visualization .filter-row { display: grid; grid-template-columns: minmax(17rem, 2fr) minmax(12rem, 1fr) minmax(17rem, 1.5fr) minmax(12rem, 1fr) auto; gap: .75rem; align-items: end; }
+  .warehouse-visualization .filter-row { display: grid; grid-template-columns: minmax(0, 17rem) minmax(0, 10rem) minmax(0, 12rem) minmax(0, 10rem) minmax(24rem, 1fr); gap: .75rem; align-items: end; }
+  .warehouse-visualization [data-snapshot-status]:empty { display: none; }
+  .warehouse-visualization [data-snapshot-status] { white-space: nowrap; }
   .warehouse-visualization .svg-frame { overflow: auto; max-width: 100%; }
   .warehouse-visualization svg { display: block; max-width: 100%; }
   .warehouse-visualization .rack-cell { stroke: #8b949e; stroke-width: 1; cursor: pointer; }
   .warehouse-visualization .rack-label { font-weight: 700; fill: #212529; cursor: pointer; }
   .warehouse-visualization .level-label { font-size: 14px; }
   .warehouse-visualization .rack-summary { cursor: pointer; }
+  .warehouse-visualization .floor-cell:focus-visible { stroke: #0d6efd; stroke-width: 2; }
+  .warehouse-visualization .floor-label { cursor: default; }
   .warehouse-visualization .rack-summary:focus-visible .rack-summary-hit { stroke: #0d6efd; stroke-width: 2; }
   .warehouse-visualization .rack-toggle { fill: #0d6efd; font-size: 15px; font-weight: 700; cursor: pointer; }
   .warehouse-visualization svg.zoomed { max-width: none; }
@@ -28,17 +33,19 @@
   .warehouse-visualization .qr-blocked { position: absolute; inset: 0; width: 100%; height: 100%; }
   .warehouse-visualization .legend-swatch { display: inline-block; width: 1rem; height: 1rem; border: 1px solid #adb5bd; vertical-align: middle; margin-right: .25rem; }
   .warehouse-visualization .viz-section[hidden] { display: none !important; }
-  @media (max-width: 991.98px) { .warehouse-visualization .filter-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 1199.98px) { .warehouse-visualization .filter-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } .warehouse-visualization .filter-row > [data-snapshot-ui] { grid-column: 1 / -1; } }
   @media (max-width: 575.98px) { .warehouse-visualization .filter-row { grid-template-columns: 1fr; } }
 </style>
 {% endblock %}
 {% block content %}
 <div class="container-fluid warehouse-visualization" id="warehouse-visualization"
+     {% if payload %}data-report-snapshot data-snapshot-label="{{ selected_snapshot.snapshot_no }}" data-snapshot-live-filters{% endif %}
      data-location-lock-url="{% url 'warehouse_location_locks' warehouse.pk %}"
      data-selected-customer="{{ request.GET.customer|default:'' }}"
      data-search="{{ request.GET.q|default:''|escape }}"
      data-status="{{ request.GET.status|default:'' }}"
      data-rack="{{ request.GET.rack|default:'' }}">
+  {% if payload %}<h1 class="h4 mb-3" data-snapshot-title hidden>仓库可视化</h1>{% endif %}
   <div class="card">
     <div class="card-body">
       <form method="get" class="filter-row">
@@ -68,19 +75,28 @@
             <option value="">全部状态</option>
             <option value="empty">空库位</option>
             <option value="normal">正常</option>
+            {% if payload.floor_groups %}<option value="occupied_floor">地堆有库存</option>{% endif %}
             <option value="warning">接近容量上限</option>
             <option value="over_capacity">超容量或异常</option>
             <option value="unavailable">不可用</option>
             <option value="locked">已锁定</option>
           </select>
         </div>
-        <div><button class="btn btn-primary" type="submit" {% if not snapshots %}disabled{% endif %}>切换快照</button></div>
+        <div class="d-flex flex-wrap gap-2 align-items-center" data-snapshot-ui>
+          <button class="btn btn-primary text-nowrap" type="submit" {% if not snapshots %}disabled{% endif %}>查询</button>
+          <a class="btn btn-outline-secondary text-nowrap" href="{% url 'warehouse_visualization' %}{% if request.GET.wms_tab %}?wms_tab=1{% endif %}" data-wms-same-tab>重置</a>
+          {% if payload %}<button class="btn btn-outline-primary text-nowrap" type="button" data-snapshot-button aria-describedby="report-snapshot-status">生成快照</button>{% endif %}
+          {% if payload %}
+          <span class="small text-body-secondary" id="report-snapshot-status" data-snapshot-status role="status"></span>
+          <a class="small text-nowrap" data-snapshot-download hidden>下载快照</a>
+          {% endif %}
+        </div>
       </form>
     </div>
   </div>
 
-  {% if layout_error %}<div class="alert alert-warning" role="alert">{{ layout_error }}</div>{% endif %}
-  {% if not snapshots %}<div class="alert alert-info" role="status">当前工作仓库没有可用库存快照，仓库图暂不显示。</div>{% endif %}
+  {% if layout_error %}<div class="alert alert-warning alert-dismissible" role="alert" data-warehouse-banner>{{ layout_error }}<button type="button" class="btn-close" data-warehouse-banner-close aria-label="关闭提示"></button></div>{% endif %}
+  {% if not snapshots %}<div class="alert alert-info alert-dismissible" role="status" data-warehouse-banner>当前工作仓库没有可用库存快照，仓库图暂不显示。<button type="button" class="btn-close" data-warehouse-banner-close aria-label="关闭提示"></button></div>{% endif %}
 
   {% if payload and layout_config %}
   <div class="card">
@@ -89,7 +105,7 @@
         <h2 class="h5 mb-0">仓库平面图</h2>
         <div class="d-flex flex-wrap gap-3 align-items-center py-2">
           <span><i class="legend-swatch" style="background:#fff"></i>空库位</span>
-          <span><i class="legend-swatch" style="background:#7bd66f"></i>正常</span>
+          <span><i class="legend-swatch" style="background:#7bd66f"></i>正常{% if payload.floor_groups %} / 地堆有库存{% endif %}</span>
           <span><i class="legend-swatch" style="background:#ffd45c"></i>接近容量上限</span>
           <span><i class="legend-swatch" style="background:#ef7777"></i>超容量或异常</span>
           <span><i class="legend-swatch" style="background:#adb5bd"></i>不可用</span>
@@ -112,8 +128,8 @@
         {% endif %}
       </div>
     </div>
-    <div id="warehouse-lock-feedback" class="alert mx-3 mt-2 mb-0 py-2" role="status" hidden></div>
-    <div class="card-body svg-frame"><svg id="warehouse-plan" role="img" aria-label="仓库平面图"></svg></div>
+    <div id="warehouse-lock-feedback" class="alert alert-dismissible mx-3 mt-2 mb-0 py-2" role="status" data-warehouse-banner hidden><span data-banner-message></span><button type="button" class="btn-close" data-warehouse-banner-close aria-label="关闭提示"></button></div>
+    <div class="card-body svg-frame" data-snapshot-scroll><svg id="warehouse-plan" data-snapshot-svg role="img" aria-label="仓库平面图"></svg></div>
   </div>
 
   {% if payload.excluded_rows.unmatched_location or payload.excluded_rows.outside_layout or payload.excluded_rows.structural_nonstorage or payload.excluded_rows.missing_location %}
@@ -124,7 +140,7 @@
           <h2 class="modal-title fs-5" id="warehouse-rules-title">规则说明</h2>
           <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
         </div>
-        <div class="modal-body"><p class="mb-0">未加入平面图的快照明细：无法唯一关联当前仓库或库位 {{ payload.excluded_rows.unmatched_location }} 条；布局标记为立柱、空白或不可用 {{ payload.excluded_rows.structural_nonstorage }} 条；超出 H101～H111 范围 {{ payload.excluded_rows.outside_layout }} 条；缺少对应 Location 记录 {{ payload.excluded_rows.missing_location }} 条。</p></div>
+        <div class="modal-body"><p class="mb-0">未加入平面图的快照明细：无法唯一关联当前仓库或库位 {{ payload.excluded_rows.unmatched_location }} 条；布局标记为立柱、空白或不可用 {{ payload.excluded_rows.structural_nonstorage }} 条；超出平面图展示范围 {{ payload.excluded_rows.outside_layout }} 条；缺少对应 Location 记录 {{ payload.excluded_rows.missing_location }} 条。</p></div>
         <div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">关闭</button></div>
       </div>
     </div>
@@ -132,8 +148,8 @@
   {% endif %}
   <div class="modal fade" id="location-detail-modal" tabindex="-1" aria-labelledby="location-detail-title" aria-hidden="true">
     <div class="modal-dialog modal-xl modal-dialog-scrollable"><div class="modal-content">
-      <div class="modal-header"><h2 class="modal-title fs-5" id="location-detail-title">库位详情</h2>{% if can_manage_location_locks %}<button type="button" class="btn btn-sm btn-outline-primary ms-3" id="location-lock-toggle">锁定</button>{% endif %}<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button></div>
-      <p class="alert mx-3 mt-2 mb-0 py-2" id="location-lock-feedback" role="status" hidden></p>
+      <div class="modal-header"><h2 class="modal-title fs-5" id="location-detail-title">库位详情</h2><button type="button" class="btn btn-sm btn-outline-secondary ms-3" id="location-copy-code" data-copy-text="" title="复制库位号" aria-label="复制库位号"><i class="bi bi-clipboard" aria-hidden="true"></i></button>{% if can_manage_location_locks %}<button type="button" class="btn btn-sm btn-outline-primary ms-2" id="location-lock-toggle">锁定</button>{% endif %}<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button></div>
+      <div id="location-lock-feedback" class="alert alert-dismissible mx-3 mt-2 mb-0 py-2" role="status" data-warehouse-banner hidden><span data-banner-message></span><button type="button" class="btn-close" data-warehouse-banner-close aria-label="关闭提示"></button></div>
       <div class="modal-body" id="location-detail"></div>
       <div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">关闭</button></div>
     </div></div>
@@ -148,14 +164,35 @@
 {{ block.super }}
 {% if payload and layout_config %}
 <script>{% include "hello/vendor/qrcode-generator.js" %}</script>
+{% include "hello/report_clipboard.html" %}
+<script defer src="{% static 'hello/vendor/html2canvas-1.4.1.min.js' %}"></script>
+<script defer src="{% static 'hello/report-snapshot.js' %}"></script>
+{% endif %}
 <script>
 (() => {
+  const bannerTimers = new WeakMap();
+  function hideBanner(element) {
+    window.clearTimeout(bannerTimers.get(element));
+    bannerTimers.delete(element);
+    element.hidden = true;
+  }
+  function scheduleBannerHide(element) {
+    window.clearTimeout(bannerTimers.get(element));
+    bannerTimers.set(element, window.setTimeout(() => hideBanner(element), 3000));
+  }
+  document.querySelectorAll('#warehouse-visualization [data-warehouse-banner]').forEach(element => {
+    element.querySelector('[data-warehouse-banner-close]').addEventListener('click', () => hideBanner(element));
+    if (!element.hidden) scheduleBannerHide(element);
+  });
+  {% if payload and layout_config %}
   const root = document.getElementById('warehouse-visualization');
   const layout = JSON.parse(document.getElementById('warehouse-layout-data').textContent);
   const data = JSON.parse(document.getElementById('warehouse-snapshot-data').textContent);
   const slots = data.slots || {};
+  const floorGroups = data.floor_groups || [];
   const lockForm = document.getElementById('warehouse-lock-form');
   const lockToggle = document.getElementById('location-lock-toggle');
+  const copyLocation = document.getElementById('location-copy-code');
   const unlockAll = document.getElementById('unlock-all-locations');
   const lockCount = document.getElementById('location-lock-count');
   const pageFeedback = document.getElementById('warehouse-lock-feedback');
@@ -172,8 +209,8 @@
   const NS = 'http://www.w3.org/2000/svg';
   const geometry = layout.geometry;
   const cellW = geometry.column_width, cellH = geometry.rack_height, left = geometry.left_gutter, rowGap = geometry.row_gap;
-  const fills = {empty:'#ffffff', normal:'#7bd66f', warning:'#ffd45c', over_capacity:'#ef7777', unavailable:'#adb5bd', pillar:'#6c757d'};
-  const labels = {empty:'空库位', normal:'正常', warning:'接近容量上限', over_capacity:'超容量或异常', unavailable:'不可用'};
+  const fills = {empty:'#ffffff', normal:'#7bd66f', occupied_floor:'#7bd66f', warning:'#ffd45c', over_capacity:'#ef7777', unavailable:'#adb5bd', pillar:'#6c757d'};
+  const labels = {empty:'空库位', normal:'正常', occupied_floor:'地堆有库存', warning:'接近容量上限', over_capacity:'超容量或异常', unavailable:'不可用'};
   const priority = {empty:0, normal:1, warning:2, over_capacity:3};
   const expandedRacks = new Set();
   const defaultZoom = 1.2;
@@ -241,7 +278,8 @@
     const filters = activeFilters();
     const width = left + 66*cellW + 4;
     const levelOrder = layout.level_order_top_to_bottom || ['L05','L04','L03','L02','L01'];
-    const totalHeight = layout.plan_rows.reduce((sum,row) => sum + (row.type === 'rack' ? cellH + rowGap + (expandedRacks.has(row.rack) ? levelOrder.length * cellH + rowGap : 0) : geometry.aisle_height), 12) + 10;
+    const floorRows = floorGroups.reduce((sum, group) => sum + Math.ceil(group.codes.length / layout.column_count), 0);
+    const totalHeight = floorRows * (cellH + rowGap) + layout.plan_rows.reduce((sum,row) => sum + (row.type === 'rack' ? cellH + rowGap + (expandedRacks.has(row.rack) ? levelOrder.length * cellH + rowGap : 0) : geometry.aisle_height), 12) + 10;
     plan.setAttribute('viewBox', `0 0 ${width} ${totalHeight}`);
     plan.setAttribute('width', width); plan.setAttribute('height', totalHeight); plan.replaceChildren();
     let y = 8;
@@ -282,7 +320,7 @@
         const selected = selectedLocation && selectedLocation.startsWith(`${rack}-${String(col).padStart(2,'0')}-`);
         const hasFilter = filters.customer || filters.search || filters.status;
         const rect = svgEl('rect',{x,y,width:cellW-1,height:cellH-1,fill:fills[state],class:`rack-cell${selected?' selected-cell':''}${hasFilter&&!representative.some(slot=>slotMatches(slot,filters))?' filtered-out':''}`});
-        rect.append(svgEl('title',{},`${rack}-${String(col).padStart(2,'0')} · ${labels[state]} · 未装箱库存 ${representative.reduce((n,s)=>n+s.total_quantity,0)} · SKU ${representative.reduce((n,s)=>n+s.sku_count,0)} · 占用体积 ${representative.reduce((n,s)=>n+s.occupied_volume,0).toFixed(3)} m³`));
+        rect.append(svgEl('title',{},`${rack}-${String(col).padStart(2,'0')} · ${labels[state]} · 未装箱库存 ${representative.reduce((n,s)=>n+s.total_quantity,0)} · SKU ${representative.reduce((n,s)=>n+s.sku_count,0)} · 占用体积 ${formatVolume(representative.reduce((n,s)=>n+s.occupied_volume,0))} m³`));
         const lockedLevels = representative.filter(slot => lockedCodes.has(slot.code)).map(slot => slot.code.split('-').at(-1)).sort();
         if (lockedLevels.length) rect.firstChild.textContent += ' · 已锁定 ' + lockedLevels.length + ' 个：' + lockedLevels.join('、');
         header.append(rect);
@@ -301,7 +339,7 @@
             const code=`${rack}-${String(col).padStart(2,'0')}-L${String(level).padStart(2,'0')}`;
             const slot=slots[code]; if(!slot) continue;
             const rect=svgEl('rect',{x,y,width:cellW-1,height:cellH-1,fill:fills[slot.status],class:`rack-cell${selectedLocation===code?' selected-cell':''}${filteredClass(slot,filters)}`,'data-location':code});
-            rect.append(svgEl('title',{},`${code} · ${labels[slot.status]} · 未装箱库存 ${slot.total_quantity} · SKU ${slot.sku_count} · 占用体积 ${slot.occupied_volume.toFixed(3)} m³`)); plan.append(rect);
+            rect.append(svgEl('title',{},`${code} · ${labels[slot.status]} · 未装箱库存 ${slot.total_quantity} · SKU ${slot.sku_count} · 占用体积 ${formatVolume(slot.occupied_volume)} m³`)); plan.append(rect);
             plan.append(svgEl('text',{x:x+(cellW-1)/2,y:y+12,class:'column-label','text-anchor':'middle'},String(level)));
             if (lockedCodes.has(code)) {
               rect.firstChild.textContent += ' · 已锁定';
@@ -313,6 +351,28 @@
         y+=rowGap;
       }
     });
+    for (const group of floorGroups) {
+      for (let offset = 0; offset < group.codes.length; offset += layout.column_count) {
+        plan.append(svgEl('text', {x: 4, y: y+13, class: 'rack-label floor-label'}, group.label));
+        group.codes.slice(offset, offset + layout.column_count).forEach((code, index) => {
+          const slot = slots[code];
+          const x = left + index * cellW;
+          const locked = lockedCodes.has(code);
+          const description = code + ' · ' + labels[slot.status] + ' · 未装箱库存 ' + slot.total_quantity
+            + (locked ? ' · 已锁定' : '');
+          const rect = svgEl('rect', {
+            x, y, width: cellW-1, height: cellH-1, fill: fills[slot.status],
+            class: 'rack-cell floor-cell' + (selectedLocation === code ? ' selected-cell' : '') + filteredClass(slot,filters),
+            'data-location': code, role: 'button', tabindex: '0', 'aria-label': description,
+          });
+          rect.append(svgEl('title', {}, description));
+          plan.append(rect);
+          plan.append(svgEl('text', {x:x+(cellW-1)/2,y:y+12,class:'column-label','text-anchor':'middle'}, code.slice(group.prefix.length)));
+          if (locked) plan.append(lockMark(x, y, rect.classList.contains('filtered-out')));
+        });
+        y += cellH + rowGap;
+      }
+    }
     applyZoom();
   }
   function renderLocationQr(code, locked, verified) {
@@ -377,6 +437,11 @@
     if (value == null || value === '') return '—';
     return String(value).replace(/(\.\d*?[1-9])0+$/, '$1').replace(/\.0+$/, '');
   }
+  function formatVolume(value) {
+    if (value > 0 && value < 0.000001) return '<0.000001';
+    const digits = value > 0 && value < 0.001 ? 6 : 3;
+    return value.toFixed(digits).replace(/0+$/, '').replace(/\.$/, '');
+  }
   function formatDimensions(item) {
     const values = [item.length_cm, item.width_cm, item.height_cm].map(formatDimension);
     return values.every(value => value === '—') ? '—' : values.join(' × ');
@@ -398,38 +463,46 @@
     const slot=slots[code]; if(!slot) return;
     detailModal = detailModal || bootstrap.Modal.getOrCreateInstance(document.getElementById('location-detail-modal'));
     selectedLocation=code;
+    copyLocation.dataset.copyText = code;
     document.getElementById('location-detail-title').textContent=`库位详情：${code}`;
     const body=document.getElementById('location-detail');
     const summary = document.createElement('div');
     summary.className = 'row g-3 align-items-center mb-3';
     const locked = lockedCodes.has(code);
     summary.append(renderLocationQr(code, locked, verified));
-    addDetailMetrics(summary, [
+    const metrics = [
       ['库位状态', locked ? '已锁定（快照：' + labels[slot.status] + '）' : labels[slot.status]],
       ['SKU 种类', slot.sku_count],
-      ['库存总件数', slot.total_quantity],
-      ['总占用体积', slot.occupied_volume.toFixed(3) + ' m³'],
-      ['黄色预警阈值', data.thresholds.yellow_m3 + ' m³'],
-      ['红色预警阈值', data.thresholds.red_m3 + ' m³'],
-    ]);
+      ['总件数', slot.total_quantity],
+      ['总体积', formatVolume(slot.occupied_volume) + ' m³'],
+    ];
+    if (slot.kind !== 'defective_floor' && slot.kind !== 'overage_floor') {
+      metrics.push(
+        ['黄色预警阈值', data.thresholds.yellow_m3 + ' m³'],
+        ['红色预警阈值', data.thresholds.red_m3 + ' m³'],
+      );
+    }
+    addDetailMetrics(summary, metrics);
     body.replaceChildren(summary);
     if(!slot.items.length){const empty=document.createElement('p');empty.className='text-body-secondary mb-0';empty.textContent=slot.status==='unavailable'?'该库位不可用。':'当前快照中没有未装箱库存。';body.append(empty);}
     else {
       const wrap=document.createElement('div');wrap.className='table-responsive';
       const table=document.createElement('table');table.className='table table-sm table-striped align-middle mb-0';
-      table.innerHTML='<thead><tr><th>SKU</th><th>FNSKU</th><th>产品名称</th><th>客户</th><th class="text-end text-nowrap">尺寸（cm）</th><th class="text-end">单件体积 (m³)</th><th class="text-end">未装箱库存</th><th class="text-end">占用体积 (m³)</th><th>体积来源</th></tr></thead><tbody></tbody>';
+      table.innerHTML='<thead><tr><th>SKU</th><th>FNSKU</th><th>产品名称</th><th>客户</th><th class="text-end text-nowrap">尺寸（cm）</th><th class="text-end">件体积 (m³)</th><th class="text-end">件数</th><th class="text-end">总体积 (m³)</th></tr></thead><tbody></tbody>';
       const tbody=table.querySelector('tbody');
       for (const item of slot.items) {
         const tr = document.createElement('tr');
+        const customer = (item.customer || '').trim();
+        const customerShort = customer.split(/[(（]/, 1)[0].trim() || customer;
         const cells = [
-          item.sku, itemFnskus(item).join(', ') || '—', item.product_name, item.customer,
+          item.sku, itemFnskus(item).join(', ') || '—', item.product_name, customerShort,
           formatDimensions(item),
-          item.unit_volume.toFixed(3), item.quantity, item.occupied_volume.toFixed(3),
-          item.uses_default_volume ? '使用默认体积' : '实际尺寸',
+          formatVolume(item.unit_volume), item.quantity, formatVolume(item.occupied_volume),
         ];
         cells.forEach((value, i) => {
           const td = document.createElement('td');
           td.textContent = value;
+          if (i === 3 && customer) td.title = customer;
           if (i >= 4 && i <= 7) td.className = 'text-end';
           if (i === 4) td.classList.add('text-nowrap');
           tr.append(td);
@@ -458,21 +531,25 @@
       toggleRack(header.dataset.toggleRack, document.activeElement === header);
       return;
     }
-    const code = event.target.closest('[data-location]')?.dataset.location;
+    openLocation(event.target.closest('[data-location]')?.dataset.location);
+  });
+  function openLocation(code) {
     if (code && slots[code]) {
-      detailFeedback.hidden = true;
+      hideBanner(detailFeedback);
       const request = ++detailRequest;
       refreshLocks().then(verified => {
         if (request === detailRequest) renderDetail(code, verified);
       });
     }
-  });
+  }
   plan.addEventListener('keydown', event => {
     if (event.key !== 'Enter' && event.key !== ' ') return;
     const header = event.target.closest('[data-toggle-rack]');
-    if (!header) return;
+    const floor = event.target.closest('.floor-cell[data-location]');
+    if (!header && !floor) return;
     event.preventDefault();
-    toggleRack(header.dataset.toggleRack, true);
+    if (header) toggleRack(header.dataset.toggleRack, true);
+    else openLocation(floor.dataset.location);
   });
   document.querySelectorAll('[data-zoom]').forEach(button=>button.addEventListener('click',()=>{zoom=button.dataset.zoom==='in'?Math.min(2,zoom+.2):button.dataset.zoom==='out'?Math.max(.6,zoom-.2):defaultZoom;applyZoom();}));
   [customerSelect,statusSelect].forEach(input=>input.addEventListener('change',renderPlan));
@@ -487,10 +564,11 @@
     }
   }
   function showLockFeedback(element, message, error) {
-    element.textContent = message;
+    element.querySelector('[data-banner-message]').textContent = message;
     element.classList.toggle('alert-danger', error);
     element.classList.toggle('alert-success', !error);
     element.hidden = false;
+    scheduleBannerHide(element);
   }
   async function refreshLocks() {
     if (lockRequestPending) return false;
@@ -522,7 +600,7 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshLocks(); });
   async function changeLock(action, code, feedback) {
     if (lockRequestPending || !lockForm) return;
-    feedback.hidden = true;
+    hideBanner(feedback);
     const body = new FormData(lockForm);
     body.set('action', action);
     if (code) body.set('code', code);
@@ -568,7 +646,7 @@
   const initialRack = root.dataset.rack;
   if (initialRack && layout.plan_rows.some(row=>row.type==='rack'&&row.rack===initialRack)) expandedRacks.add(initialRack);
   renderPlan();
+  {% endif %}
 })();
 </script>
-{% endif %}
 {% endblock %}

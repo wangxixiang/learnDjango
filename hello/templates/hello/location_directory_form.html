@@ -10,7 +10,7 @@
             <div class="card-body">
                 {% csrf_token %}
                 {% if importing %}
-                    <p>只新增记录，不覆盖原数据。同编码且字段完全一致时跳过；有冲突则整批不写入。</p>
+                    <input type="hidden" name="action" value="preview"><p>先预检查，确认后只新增记录，不覆盖原数据。同编码且字段完全一致时跳过；有冲突则整批不写入。</p>
                     <p><a href="{{ template_url }}?template=1" download>下载 Excel 导入模板</a>{% if kind != 'zone' %}，也可以直接上传领星的库位工作簿。{% endif %}</p>
                     <label class="form-label" for="directory-import">选择 .xlsx 文件</label>
                     <input class="form-control" id="directory-import" name="file" type="file" accept=".xlsx" required>
@@ -26,10 +26,37 @@
                 {% endif %}
             </div>
             <div class="card-footer d-flex gap-2">
-                <button type="submit" class="btn btn-primary">{% if importing %}导入{% else %}保存{% endif %}</button>
+                {% if importing %}{% include "hello/import_submit_button.html" with label="上传并预检查" busy="正在预检查…" variant="btn-primary" only %}
+                {% else %}<button type="submit" class="btn btn-primary">保存</button>{% endif %}
                 <a class="btn btn-outline-secondary" href="{{ list_url }}">返回列表</a>
             </div>
         </form>
     </div>
+    {% if import_preview %}
+    <section class="card mt-3" style="max-width: 46rem">
+        <div class="card-header d-flex flex-wrap align-items-center gap-3">
+            <h2 class="h5 mb-0">预检查结果</h2>
+            {% if import_token %}
+            <form method="post">
+                {% csrf_token %}<input type="hidden" name="action" value="confirm"><input type="hidden" name="token" value="{{ import_token }}">
+                {% include "hello/import_submit_button.html" with label="确认导入" busy="正在导入…" variant="btn-primary" only %}
+            </form>
+            {% endif %}
+        </div>
+        <div class="card-body">
+            <p class="mb-2">文件：{{ import_preview.filename }}。待新增 {{ import_preview.created }} 条，跳过 {{ import_preview.skipped }} 条。</p>
+            {% if not import_token %}<p class="mb-0">没有需要新增的记录。</p>{% endif %}
+            {% if import_token %}
+            <form method="post">
+                {% csrf_token %}<input type="hidden" name="action" value="cancel"><input type="hidden" name="token" value="{{ import_token }}">
+                {% include "hello/import_submit_button.html" with label="取消" busy="正在取消…" variant="btn-outline-secondary" only %}
+            </form>
+            {% endif %}
+        </div>
+    </section>
+    {% endif %}
 </div>
+{% endblock %}
+{% block extra_js %}{{ block.super }}
+{% if importing %}{% include "hello/import_submit_feedback.html" %}{% endif %}
 {% endblock %}

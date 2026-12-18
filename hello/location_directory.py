@@ -1,4 +1,6 @@
+import hashlib
 import re
+import secrets
 from io import BytesIO
 from zipfile import BadZipFile, ZipFile
 
@@ -6,16 +8,18 @@ from django import forms
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, OperationalError, transaction
 from django.db.models import Count, Exists, OuterRef, Q
 from django.db.models.deletion import ProtectedError
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST
 
 from hello.business_security import _authorize_business
 from hello.models import Inventory, InventorySnapshot, InventorySnapshotRow, Location, Warehouse, WarehouseZone
 from hello.product_import import ProductImportError, _worksheet_rows
+from hello.snapshot_uploads import discard_staged_upload, stage_uploaded_file, staged_upload_path
 
 ZONE_HEADERS = ("库区编码", "库区名称", "库区类型", "备注")
 LOCATION_HEADERS = ("所属库区", "库位编码", "库位类型", "拣货单库位展示优先级", "拣货推荐优先级")
@@ -155,6 +159,13 @@ def directory_edit(request, kind, pk=None):
     if request.method == "POST" and form.is_valid():
         if qs.filter(code__iexact=form.cleaned_data["code"]).exclude(pk=pk).exists():
             form.add_error("code", "当前仓库已存在相同编码。")
+        elif obj is not None and (
+            (kind == LOCATION and {"code", "warehouse_zone", "location_type"}.intersection(form.changed_data)
+             and obj.overage_balances.exists())
+            or (kind == ZONE and {"code", "zone_type"}.intersection(form.changed_data)
+                and obj.locations.filter(overage_balances__isnull=False).exists())
+        ):
+            form.add_error(None, "该库区或库位已有盘盈记录，不能更改编码、类型或所属库区。")
         else:
             try:
                 with transaction.atomic():
@@ -186,8 +197,6 @@ def directory_delete(request, kind, pk):
 
 
 def _parse_workbook(upload, headers):
-    if not upload or upload.size > 5 * 1024 * 1024:
-        raise ValueError("请选择不超过 5 MB 的 .xlsx 文件。")
     with ZipFile(upload) as archive:
         if sum(item.file_size for item in archive.infolist()) > 25 * 1024 * 1024:
             raise ValueError("工作簿解压后过大。")
@@ -270,26 +279,83 @@ def _import_entries(warehouse, kind, parsed):
     return pending, skipped
 
 
+DIRECTORY_IMPORT_MAX_BYTES = 5 * 1024 * 1024
+
+
+def _directory_import_plan(path, headers, warehouse, kind):
+    if path.stat().st_size > DIRECTORY_IMPORT_MAX_BYTES:
+        raise ValidationError("请选择不超过 5 MB 的 .xlsx 文件。")
+    content = path.read_bytes()
+    if len(content) > DIRECTORY_IMPORT_MAX_BYTES:
+        raise ValidationError("请选择不超过 5 MB 的 .xlsx 文件。")
+    parsed = list(_parse_workbook(BytesIO(content), headers))
+    pending, skipped = _import_entries(warehouse, kind, parsed)
+    signature = hashlib.sha256(content)
+    signature.update(repr((sorted(obj.code for obj in pending), skipped)).encode("utf-8"))
+    return pending, skipped, signature.hexdigest()
+
+
+@never_cache
 @require_http_methods(["GET", "POST"])
 def directory_import(request, kind):
     warehouse = _authorize(request, write=request.method == "POST")
+    key = f"directory_import_{kind}"
+    headers = ZONE_HEADERS if kind == ZONE else LOCATION_HEADERS
+    context = {"kind": kind, "importing": True}
     if request.method == "POST":
+        action = request.POST.get("action", "preview")
+        pending = request.session.get(key, {})
+        token = None
         try:
-            parsed = list(_parse_workbook(request.FILES.get("file"), ZONE_HEADERS if kind == ZONE else LOCATION_HEADERS))
+            if action == "preview":
+                upload = request.FILES.get("file")
+                if not upload or upload.size > DIRECTORY_IMPORT_MAX_BYTES:
+                    raise ValidationError("请选择不超过 5 MB 的 .xlsx 文件。")
+                request.session.pop(key, None)
+                discard_staged_upload(pending.get("token"))
+                token, filename = stage_uploaded_file(upload)
+                path = staged_upload_path(token, filename)
+                planned, skipped, signature = _directory_import_plan(path, headers, warehouse, kind)
+                context["import_preview"] = {"filename": filename, "created": len(planned), "skipped": skipped}
+                if planned:
+                    request.session[key] = {"token": token, "filename": filename, "warehouse": warehouse.pk,
+                                            "user": request.user.pk, "signature": signature}
+                    context["import_token"] = token
+                else:
+                    discard_staged_upload(token)
+                return render(request, "hello/location_directory_form.html", context)
+            submitted = request.POST.get("token", "")
+            if (
+                action not in {"confirm", "cancel"} or not submitted.isascii() or len(submitted) != 32
+                or not secrets.compare_digest(pending.get("token", ""), submitted)
+                or pending.get("warehouse") != warehouse.pk or pending.get("user") != request.user.pk
+            ):
+                raise ValidationError("预检查已失效或仓库已切换，请重新上传。")
+            token = submitted
+            request.session.pop(key, None)
+            if action == "cancel":
+                discard_staged_upload(token)
+                return redirect(f"{kind}_directory_import")
+            path = staged_upload_path(token, pending["filename"])
             with transaction.atomic():
-                # Serialize concurrent imports on databases that support row locks.
                 Warehouse.objects.select_for_update().get(pk=warehouse.pk)
-                pending, skipped = _import_entries(warehouse, kind, parsed)
-                _records(warehouse, kind).bulk_create(pending)
-        except (BadZipFile, ProductImportError, ValueError) as error:
-            messages.error(request, f"未导入任何记录。{error}")
-        except IntegrityError:
-            messages.error(request, "未导入任何记录。编码冲突，请刷新后重试。")
-        else:
-            messages.success(request, f"导入完成：新增 {len(pending)} 条，跳过 {skipped} 条完全匹配的记录。")
+                planned, skipped, signature = _directory_import_plan(path, headers, warehouse, kind)
+                if not secrets.compare_digest(signature, pending["signature"]):
+                    raise ValidationError("库区或库位数据已变化，请重新上传预检查。")
+                _records(warehouse, kind).bulk_create(planned)
+            discard_staged_upload(token)
+            messages.success(request, f"导入完成：新增 {len(planned)} 条，跳过 {skipped} 条完全匹配的记录。")
             return redirect(f"{kind}_directory")
-    return render(request, "hello/location_directory_form.html", {"kind": kind, "importing": True})
-
+        except ValidationError as error:
+            discard_staged_upload(token)
+            messages.error(request, "未导入任何记录。" + " ".join(error.messages))
+        except (BadZipFile, ProductImportError, ValueError) as error:
+            discard_staged_upload(token)
+            messages.error(request, f"未导入任何记录。{error}")
+        except (IntegrityError, OperationalError, OSError):
+            discard_staged_upload(token)
+            messages.error(request, "未导入任何记录。文件不可用、编码冲突或数据库暂时忙，请重新上传。")
+    return render(request, "hello/location_directory_form.html", context)
 
 def _excel(headers, rows, title, filename):
     # Inline strings keep spreadsheet-looking values as text, not formulas.

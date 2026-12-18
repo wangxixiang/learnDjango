@@ -1,0 +1,40 @@
+<div class="visually-hidden" role="status" aria-live="polite" id="import-submit-status"></div>
+<script>
+(() => {
+  const selector = "button[data-import-busy-button]";
+  let pending = null;
+
+  document.addEventListener("submit", event => {
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement) || event.defaultPrevented) return;
+    const button = event.submitter || form.querySelector(selector);
+    if (!button || !button.matches(selector)) return;
+    if (pending) {
+      event.preventDefault();
+      return;
+    }
+    const disabled = Array.from(document.querySelectorAll(selector)).filter(item => !item.disabled);
+    pending = {form, button, disabled};
+    form.setAttribute("aria-busy", "true");
+    const working = button.querySelector("[data-import-working]");
+    working.classList.remove("d-none");
+    button.querySelector("[data-import-idle]").classList.add("d-none");
+    button.querySelector("[data-import-spinner]").classList.remove("d-none");
+    document.getElementById("import-submit-status").textContent = working.textContent;
+    disabled.forEach(item => { item.disabled = true; });
+  });
+
+  // An old page can be restored by Back without running its scripts again.
+  window.addEventListener("pageshow", () => {
+    if (!pending) return;
+    const {form, button, disabled} = pending;
+    pending = null;
+    form.removeAttribute("aria-busy");
+    button.querySelector("[data-import-working]").classList.add("d-none");
+    button.querySelector("[data-import-idle]").classList.remove("d-none");
+    button.querySelector("[data-import-spinner]").classList.add("d-none");
+    document.getElementById("import-submit-status").textContent = "";
+    disabled.forEach(item => { item.disabled = false; });
+  });
+})();
+</script>

@@ -21,7 +21,7 @@
   {% if can_preview_lingxing %}
   <form method="post" action="{% url 'lingxing_sku_preview' %}{% if request.GET.wms_tab %}?wms_tab=1{% endif %}" class="mb-3">
     {% csrf_token %}
-    <button class="btn btn-outline-primary" type="submit">从领星拉取 SKU（预览）</button>
+    {% include "hello/import_submit_button.html" with label="从领星拉取 SKU（预览）" busy="正在拉取 SKU…" variant="btn-outline-primary" only %}
   </form>
   {% endif %}
   <div class="card"><div class="card-header d-flex justify-content-between align-items-center"><h2 class="h5 mb-0">商品列表</h2><a class="btn btn-sm btn-outline-secondary" data-wms-product-list-link href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page={{ page_obj.number }}" title="刷新" aria-label="刷新"><i class="bi bi-arrow-clockwise"></i></a></div>
@@ -73,4 +73,7 @@
   </div>
   </div>
 </div>
+{% endblock %}
+{% block extra_js %}{{ block.super }}
+{% if can_preview_lingxing %}{% include "hello/import_submit_feedback.html" %}{% endif %}
 {% endblock %}

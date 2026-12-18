@@ -12,12 +12,19 @@
       <form method="post" enctype="multipart/form-data" action="{{ import_url }}" class="d-flex flex-wrap gap-2">
         {% csrf_token %}<input type="hidden" name="action" value="preview"><label class="visually-hidden" for="fba-file">领星 Excel</label>
         <input id="fba-file" name="file" type="file" accept=".xlsx" class="form-control w-auto" required>
-        <button type="submit" class="btn btn-primary">上传并预检查</button>
+        {% include "hello/import_submit_button.html" with label="上传并预检查" busy="正在预检查…" variant="btn-primary" only %}
       </form>
     </div>
   </div>
   {% if preview %}
-  <div class="card"><div class="card-header">预检查结果</div><div class="card-body">
+  <div class="card"><div class="card-header d-flex flex-wrap align-items-center gap-3"><h2 class="h5 mb-0">预检查结果</h2>
+    {% if token %}
+    <form method="post" action="{{ import_url }}">
+      {% csrf_token %}<input type="hidden" name="action" value="confirm"><input type="hidden" name="token" value="{{ token }}">
+      {% include "hello/import_submit_button.html" with label="确认导入" busy="正在导入…" variant="btn-primary" only %}
+    </form>
+    {% endif %}
+  </div><div class="card-body">
     <p>共 {{ preview.count }} 单：新增 {{ preview.created }}，更新 {{ preview.updated }}，无变化 {{ preview.unchanged }}，跳过 {{ preview.skipped }}。错误 {{ preview.error_count }}。</p>
     {% if preview.errors %}<div class="alert alert-danger"><strong>有错误，本次不会写入。最多展示 30 条。</strong><ul class="mb-0">{% for e in preview.errors %}<li>{{ e }}</li>{% endfor %}</ul></div>{% endif %}
     {% if preview.warnings %}<div class="alert alert-warning"><ul class="mb-0">{% for w in preview.warnings %}<li>{{ w }}</li>{% endfor %}</ul></div>{% endif %}
@@ -25,13 +32,10 @@
       {% for line in preview.lines %}<tr><td>{{ line.code }}</td><td>{{ line.customer }}</td><td>{{ line.status }}</td><td>{{ line.items|default_if_none:"—" }}</td><td>{{ line.boxes|default_if_none:"—" }}</td><td>{{ line.action }}{% if line.detail %} · {{ line.detail }}{% endif %}</td></tr>{% endfor %}
     </tbody></table></div>
     {% if preview.count > 250 %}<p class="text-body-secondary">仅显示前 250 单；确认按整份校验结果执行。</p>{% endif %}
-    {% if token %}
-    <form method="post" action="{{ import_url }}">
-      {% csrf_token %}<input type="hidden" name="action" value="confirm"><input type="hidden" name="token" value="{{ token }}">
-      <button type="submit" class="btn btn-primary">确认导入</button>
-    </form>
-    {% endif %}
   </div></div>
   {% endif %}
 </div>
+{% endblock %}
+{% block extra_js %}{{ block.super }}
+{% include "hello/import_submit_feedback.html" %}
 {% endblock %}

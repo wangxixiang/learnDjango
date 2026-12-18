@@ -1,0 +1,124 @@
+{% extends "hello/base.html" %}
+{% load static tz %}
+{% block title %}盘盈库存{% endblock %}
+{% block content_header %}{% endblock %}
+{% block extra_css %}{{ block.super }}
+<style>#ov-move-form .ov-step-button { inline-size: 6rem; white-space: nowrap; }</style>
+{% endblock %}
+{% block content %}
+<div class="container-fluid py-3" id="overage-stock"
+     {% if can_manage %}data-overage-lookup="{% url 'overage_stock_lookup' %}" data-overage-move="{% url 'overage_stock_movement' %}"{% endif %}>
+  <h1 class="h4 mb-3">盘盈库存</h1>
+  <div class="card mb-3"><div class="card-body">
+    <form method="get" class="row g-2 align-items-end" action="{% url 'overage_stock' %}">
+      {% if request.GET.wms_tab %}<input type="hidden" name="wms_tab" value="1">{% endif %}
+      <div class="col-6 col-lg"><label for="ov-filter-location" class="form-label">库位</label><input id="ov-filter-location" class="form-control" name="location" value="{{ filters.location }}" placeholder="如 OV01"></div>
+      <div class="col-6 col-lg"><label for="ov-filter-item" class="form-label">SKU / FNSKU</label><input id="ov-filter-item" class="form-control" name="q" value="{{ filters.q }}" placeholder="输入 SKU 或 FNSKU"></div>
+      <div class="col-6 col-lg"><label for="ov-filter-customer" class="form-label">客户</label><select id="ov-filter-customer" class="form-select" name="customer">
+        <option value="">全部客户</option>{% for customer in customers %}<option value="{{ customer.pk }}"{% if filters.customer|stringformat:"s" == customer.pk|stringformat:"s" %} selected{% endif %}>{{ customer.name }}</option>{% endfor %}
+      </select></div>
+      <div class="col-auto d-flex flex-wrap gap-2">
+        <button class="btn btn-primary" type="submit">查询</button>
+        <a class="btn btn-outline-secondary" data-wms-same-tab href="{% url 'overage_stock' %}{% if request.GET.wms_tab %}?wms_tab=1{% endif %}">重置</a>
+        {% if can_manage %}
+        <button class="btn btn-outline-primary" type="button" data-ov-open="IN">盘盈上架</button>
+        <button class="btn btn-outline-danger" type="button" data-ov-open="OUT">盘盈下架</button>
+        {% endif %}
+      </div>
+    </form>
+  </div></div>
+
+  <div class="alert alert-dismissible" role="status" id="ov-page-feedback" hidden><span data-ov-feedback-message></span><button type="button" class="btn-close" data-ov-feedback-close aria-label="关闭提示"></button></div>
+  <div id="overage-list">
+    <section class="card mb-3" aria-labelledby="ov-balance-heading">
+      <div class="card-header"><h2 class="h5 fw-bold mb-0" id="ov-balance-heading">在库明细</h2></div>
+      <div class="table-responsive">
+        <table class="table table-sm table-striped align-middle mb-0">
+          <thead><tr><th scope="col">库位</th><th scope="col">SKU</th><th scope="col">FNSKU</th><th scope="col">商品名称</th><th scope="col">客户</th><th scope="col" class="text-end">正品件数</th><th scope="col" class="text-end">次品件数</th><th scope="col" class="text-end">总件数</th></tr></thead>
+          <tbody>{% for row in rows %}
+            <tr><td class="text-nowrap">{{ row.location.code }}</td><td class="text-nowrap">{{ row.customer_product.customer_sku }}</td><td class="text-nowrap">{{ row.fnsku|default:"未记录" }}</td><td>{{ row.customer_product.name }}</td><td>{{ row.customer_product.customer.name }}</td><td class="text-end">{{ row.good_qty }}</td><td class="text-end">{{ row.defective_qty }}</td><td class="text-end fw-semibold">{{ row.good_qty|add:row.defective_qty }}</td></tr>
+          {% empty %}<tr><td colspan="8" class="text-center text-body-secondary py-4">没有符合条件的盘盈库存。</td></tr>{% endfor %}</tbody>
+        </table>
+      </div>
+      {% if page_obj and page_obj.paginator.num_pages > 1 %}
+      <nav class="card-footer d-flex justify-content-end align-items-center gap-2" aria-label="盘盈库存分页">
+        {% if page_obj.has_previous %}<a class="btn btn-sm btn-outline-secondary" data-wms-same-tab href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page={{ page_obj.previous_page_number }}">上一页</a>{% endif %}
+        <span class="small text-body-secondary">第 {{ page_obj.number }} / {{ page_obj.paginator.num_pages }} 页</span>
+        {% if page_obj.has_next %}<a class="btn btn-sm btn-outline-secondary" data-wms-same-tab href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page={{ page_obj.next_page_number }}">下一页</a>{% endif %}
+      </nav>
+      {% endif %}
+    </section>
+    {% if movements %}
+    <section class="card" aria-labelledby="ov-movement-heading">
+      <div class="card-header"><h2 class="h5 fw-bold mb-0" id="ov-movement-heading">最近操作</h2></div>
+      <div class="table-responsive">
+      <table class="table table-sm table-striped align-middle mb-0">
+        <thead><tr><th scope="col">库位</th><th scope="col">SKU</th><th scope="col">FNSKU</th><th scope="col">商品名称</th><th scope="col">客户</th><th scope="col">操作类型</th><th scope="col" title="德国时间">操作时间</th><th scope="col" class="text-end">正品件数</th><th scope="col" class="text-end">次品件数</th>{% if can_manage %}<th scope="col" class="text-end">操作</th>{% endif %}</tr></thead>
+        <tbody>{% for movement in movements %}
+          {% with product=movement.balance.customer_product %}
+          <tr><td class="text-nowrap">{{ movement.balance.location.code }}</td><td class="text-nowrap">{{ product.customer_sku }}</td><td class="text-nowrap">{{ movement.balance.fnsku|default:"未记录" }}</td><td>{{ product.name }}</td><td>{{ product.customer.name }}</td><td>{% if movement.action == "REVERSE" %}撤销{{ movement.reverses.get_action_display }}{% else %}{{ movement.get_action_display }}{% endif %}</td><td class="text-nowrap">{{ movement.created_at|timezone:"Europe/Berlin"|date:"Y-m-d H:i:s" }}</td><td class="text-end">{{ movement.good_delta }}</td><td class="text-end">{{ movement.defective_delta }}</td>
+          {% if can_manage %}<td class="text-end">{% if movement.action != "REVERSE" and not movement.is_reversed %}<button type="button" class="btn btn-sm btn-outline-secondary" data-ov-reverse="{{ movement.pk }}" data-ov-label="{{ movement.balance.location.code }} · {{ movement.balance.customer_product.customer_sku }}">撤销</button>{% else %}—{% endif %}</td>{% endif %}</tr>
+          {% endwith %}
+        {% endfor %}</tbody>
+      </table>
+      </div>
+    </section>
+    {% endif %}
+  </div>
+
+  {% if can_manage %}
+  <div class="modal fade" id="ov-move-modal" tabindex="-1" aria-labelledby="ov-move-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-scrollable modal-lg">
+      <form class="modal-content" id="ov-move-form" novalidate>
+        {% csrf_token %}
+        <div class="modal-header"><h2 class="modal-title fs-5" id="ov-move-title">盘盈上架</h2><button class="btn-close" type="button" data-bs-dismiss="modal" aria-label="关闭"></button></div>
+        <div class="modal-body">
+          <div class="alert alert-dismissible mb-3" id="ov-move-feedback" role="status" hidden><span data-ov-feedback-message></span><button type="button" class="btn-close" data-ov-feedback-close aria-label="关闭提示"></button></div>
+          <div class="border rounded p-3" role="group" aria-labelledby="ov-scan-heading">
+          <label for="ov-scan" class="form-label fw-bold" id="ov-scan-heading">1. 扫描 SKU 或 FNSKU</label>
+          <div class="input-group">
+            <input id="ov-scan" class="form-control" autocomplete="off" maxlength="100" placeholder="扫码或输入后按 Enter">
+            <button type="button" class="btn btn-outline-secondary ov-step-button" id="ov-match">查找商品</button>
+          </div>
+          <div class="mt-3" id="ov-product-choice" hidden>
+            <label for="ov-product-select" class="form-label">存在多个匹配项，请确认商品和 FNSKU</label>
+            <select id="ov-product-select" class="form-select"></select>
+          </div>
+          <p id="ov-product-details" class="mt-2 mb-0 fw-semibold text-break" aria-live="polite"></p>
+          </div>
+
+          <div id="ov-location-step" class="border rounded p-3 mt-3" role="group" aria-labelledby="ov-location-heading">
+            <label for="ov-scan-location" class="form-label fw-bold" id="ov-location-heading">2. 确认盘盈库位</label>
+            <div class="position-relative">
+              <div class="input-group">
+                <input id="ov-scan-location" class="form-control" disabled autocomplete="off" maxlength="100" placeholder="扫码或输入 OV 库位后按 Enter">
+                <button type="button" class="btn btn-outline-secondary ov-step-button" id="ov-use-location" disabled>确认库位</button>
+              </div>
+              <div id="ov-valid-locations" class="list-group position-absolute top-100 start-0 end-0 mt-1 overflow-auto shadow"
+                   style="z-index: 10; max-block-size: min(13rem, 35vh); overscroll-behavior: contain" tabindex="-1" role="group" aria-label="可下架库位" hidden></div>
+            </div>
+            <div class="form-text" id="ov-location-available"></div>
+          </div>
+
+          <fieldset id="ov-quantity-step" class="border rounded p-3 mt-3" disabled>
+            <legend class="float-none w-auto px-1 fs-6 fw-bold mb-0">3. 输入件数</legend>
+            <div class="row g-2">
+              <div class="col-6"><label for="ov-good" class="form-label">正品件数</label><input id="ov-good" class="form-control" type="text" inputmode="numeric" autocomplete="off" value="0"></div>
+              <div class="col-6"><label for="ov-defective" class="form-label">次品件数</label><input id="ov-defective" class="form-control" type="text" inputmode="numeric" autocomplete="off" value="0"></div>
+            </div>
+          </fieldset>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">关闭</button>
+          <button type="submit" class="btn btn-primary" id="ov-save" disabled>确定上架</button>
+        </div>
+      </form>
+    </div>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
+{% block extra_js %}
+{{ block.super }}
+{% if can_manage %}<script defer src="{% static 'hello/overage-stock.js' %}"></script>{% endif %}
+{% endblock %}
