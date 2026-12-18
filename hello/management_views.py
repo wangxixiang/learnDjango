@@ -60,6 +60,9 @@ OPERATION_LOG_TYPE_LABELS = {
     "WAREHOUSE_CODE": "修改仓库编号",
     "SUPER_ADMIN_PASSWORD_CHANGE": "修改超级管理员密码",
     "INBOUND_RECEIVE": "入库收货",
+    "LOCATION_LOCK": "锁定库位",
+    "LOCATION_UNLOCK": "解锁库位",
+    "LOCATION_UNLOCK_ALL": "批量解锁库位",
 }
 
 def _gate(request, code):

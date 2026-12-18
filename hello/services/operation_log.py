@@ -2,7 +2,7 @@ from django.db import transaction
 from django.db.models import Count, F, Q
 
 from hello.audit_context import _operation_log_write_context
-from hello.models import OperationLog, OperationLogScope, OperationLogWarehouse
+from hello.models import Location, OperationLog, OperationLogScope, OperationLogWarehouse
 from hello.services.wms_permissions import canonical_super_admin
 
 
@@ -45,6 +45,9 @@ EVENT_SCOPE_MAP = {
     ("WAREHOUSE", "WAREHOUSE_CODE", "Warehouse"): OperationLogScope.ScopeType.WAREHOUSE,
     ("USER", "USER_WAREHOUSES", "User"): OperationLogScope.ScopeType.WAREHOUSE,
     ("INBOUND", "INBOUND_RECEIVE", "InboundOrder"): OperationLogScope.ScopeType.WAREHOUSE,
+    ("INVENTORY", "LOCATION_LOCK", "Location"): OperationLogScope.ScopeType.WAREHOUSE,
+    ("INVENTORY", "LOCATION_UNLOCK", "Location"): OperationLogScope.ScopeType.WAREHOUSE,
+    ("INVENTORY", "LOCATION_UNLOCK_ALL", "Warehouse"): OperationLogScope.ScopeType.WAREHOUSE,
 }
 
 
@@ -122,6 +125,10 @@ def create_operation_log(
                 before_ids = {int(value) for value in (before_state or {}).get("warehouse_ids", [])}
                 after_ids = {int(value) for value in (after_state or {}).get("warehouse_ids", [])}
                 expected_ids = before_ids | after_ids
+            elif operation_type == "LOCATION_UNLOCK_ALL":
+                expected_ids = {int(object_id)}
+            elif operation_type in {"LOCATION_LOCK", "LOCATION_UNLOCK"}:
+                expected_ids = set(Location.objects.filter(pk=object_id).values_list("warehouse_id", flat=True))
             elif operation_type == "INBOUND_RECEIVE":
                 before_id = (before_state or {}).get("warehouse_id")
                 after_id = (after_state or {}).get("warehouse_id")

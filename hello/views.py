@@ -8,7 +8,7 @@ logger = logging.getLogger(__name__)
 from django.contrib import messages
 from django.shortcuts import render, redirect
 from django.utils.timezone import datetime
-from django.http import HttpResponse, request
+from django.http import HttpResponse, JsonResponse, request
 from django.db import transaction
 from django.db.models import Count, Sum, Max, OuterRef, Subquery, IntegerField, DecimalField, CharField, Q, Prefetch, F, Value, Case, When, ExpressionWrapper
 from django.core.paginator import Paginator
@@ -17,6 +17,7 @@ from django.shortcuts import get_object_or_404
 from django.urls import reverse
 from django.utils.dateparse import parse_date
 from django.utils import timezone
+from django.views.decorators.http import require_http_methods
 from django.db.models.functions import Coalesce, TruncDate
 from django.core.exceptions import ValidationError
 from hello.snapshot_import import SnapshotImportError, import_inventory_snapshot
@@ -30,6 +31,7 @@ from hello.services.wms_permissions import has_wms_permission
 from hello.services.warehouse_visualization import (
     VisualizationConfigError,
     build_snapshot_payload,
+    lockable_layout_codes,
     load_layout_config,
 )
 
@@ -49,6 +51,7 @@ from hello.models import (
     InventorySnapshot,
     InventorySnapshotRow,
 )
+from hello.services.location_locks import lock_state, change_location_lock, unlock_all_locations
 from hello.services.warehouse_access import accessible_warehouses
 from hello.services.operation_log import create_operation_log
 from hello.inbound_import import InboundImportError, precheck_inbound_import, confirm_inbound_import
@@ -726,6 +729,38 @@ def _visible_snapshots(request):
     return InventorySnapshot.objects.filter(rows__in=visible_rows).distinct()
 
 
+@require_http_methods(["GET", "POST"])
+def warehouse_location_locks(request, warehouse_id):
+    writing = request.method == "POST"
+    warehouse = _authorize_business(
+        request, "manage_location_locks" if writing else "view_inventory_wms", write=writing,
+    )
+    if warehouse.pk != warehouse_id:
+        raise PermissionDenied
+    if not writing:
+        response = JsonResponse(lock_state(warehouse))
+        response["Cache-Control"] = "private, no-store"
+        return response
+    action = request.POST.get("action")
+    if action == "unlock_all":
+        state = unlock_all_locations(warehouse, request.user, request.POST.get("revision"))
+        if state is None:
+            return JsonResponse(lock_state(warehouse), status=409)
+        return JsonResponse(state)
+    if action not in {"lock", "unlock"}:
+        return JsonResponse({"error": "无效的库位操作。"}, status=400)
+    code = request.POST.get("code", "")
+    location = get_object_or_404(Location, warehouse=warehouse, code=code)
+    if action == "lock":
+        try:
+            config = load_layout_config(warehouse.code)
+        except VisualizationConfigError:
+            return JsonResponse({"error": "当前仓库布局不可用。"}, status=400)
+        if not config or code not in lockable_layout_codes(config):
+            return JsonResponse({"error": "该库位不可锁定。"}, status=400)
+    return JsonResponse(change_location_lock(warehouse, location, request.user, action == "lock"))
+
+
 def warehouse_visualization(request):
     _authorize_business(request, "view_inventory_wms")
     warehouse = request.current_warehouse
@@ -757,6 +792,8 @@ def warehouse_visualization(request):
     if snapshot and config:
         payload = build_snapshot_payload(snapshot, warehouse, config)
     return render(request, "hello/warehouse_visualization.html", {
+        "location_locks": lock_state(warehouse),
+        "can_manage_location_locks": warehouse.is_active and has_wms_permission(request.user, "manage_location_locks"),
         "warehouse": warehouse,
         "snapshots": snapshot_choices,
         "selected_snapshot": snapshot,

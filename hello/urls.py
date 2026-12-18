@@ -51,6 +51,8 @@ urlpatterns = [
     ),
     path("inventory/", views.inventory_list, name="inventory_list"),
     path("inventory/warehouse-visualization/", views.warehouse_visualization, name="warehouse_visualization"),
+    path("inventory/warehouse-visualization/<int:warehouse_id>/locks/", views.warehouse_location_locks,
+         name="warehouse_location_locks"),
     path("inventory/snapshots/", views.inventory_snapshot_list, name="inventory_snapshot_list"),
     path("inventory/snapshots/import/", views.inventory_snapshot_import, name="inventory_snapshot_import"),
     path("inventory/snapshots/<int:snapshot_id>/", views.inventory_snapshot_detail, name="inventory_snapshot_detail"),

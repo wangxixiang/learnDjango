@@ -139,6 +139,10 @@ def _nonstorage_codes(config):
     return codes | unavailable
 
 
+def lockable_layout_codes(config):
+    return {code for code, slot in _layout_slot_codes(config).items() if not slot["unavailable"]}
+
+
 def build_snapshot_payload(snapshot, warehouse, config):
     """Aggregate snapshot rows into configured locations; never read live Inventory."""
     location_by_code = {

@@ -19,6 +19,7 @@ CATALOG = (
     PermissionSpec("edit_inbound_orders", "入库管理", "编辑入库单", "view_inbound_orders"),
     PermissionSpec("receive_inbound_orders", "入库管理", "入库收货", "view_inbound_orders"),
     PermissionSpec("view_inventory_wms", "库存管理", "查看库存"),
+    PermissionSpec("manage_location_locks", "库存管理", "锁定及解锁库位", "view_inventory_wms"),
     PermissionSpec("view_customer_products", "商品管理", "查看商品"),
     PermissionSpec("manage_customer_products", "商品管理", "管理商品", "view_customer_products"),
     PermissionSpec("adjust_inventory", "库存管理", "调整库存", "view_inventory_wms", implemented=False),

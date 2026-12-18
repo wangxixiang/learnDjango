@@ -22,6 +22,10 @@
   .warehouse-visualization .unavailable-cell { fill: #adb5bd; stroke: #6c757d; stroke-width: 1; }
   .warehouse-visualization .selected-cell { stroke: #0d6efd !important; stroke-width: 3 !important; }
   .warehouse-visualization .filtered-out { opacity: .2; }
+  .warehouse-visualization .lock-legend { color: #6925a8; }
+  .warehouse-visualization .slot-lock-mark { fill: #6925a8; stroke: #fff; stroke-width: .8; paint-order: stroke; pointer-events: none; }
+  .warehouse-visualization .location-qr-frame { position: relative; width: 174px; height: 174px; }
+  .warehouse-visualization .qr-blocked { position: absolute; inset: 0; width: 100%; height: 100%; }
   .warehouse-visualization .legend-swatch { display: inline-block; width: 1rem; height: 1rem; border: 1px solid #adb5bd; vertical-align: middle; margin-right: .25rem; }
   .warehouse-visualization .viz-section[hidden] { display: none !important; }
   @media (max-width: 991.98px) { .warehouse-visualization .filter-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -30,6 +34,7 @@
 {% endblock %}
 {% block content %}
 <div class="container-fluid warehouse-visualization" id="warehouse-visualization"
+     data-location-lock-url="{% url 'warehouse_location_locks' warehouse.pk %}"
      data-selected-customer="{{ request.GET.customer|default:'' }}"
      data-search="{{ request.GET.q|default:''|escape }}"
      data-status="{{ request.GET.status|default:'' }}"
@@ -66,6 +71,7 @@
             <option value="warning">接近容量上限</option>
             <option value="over_capacity">超容量或异常</option>
             <option value="unavailable">不可用</option>
+            <option value="locked">已锁定</option>
           </select>
         </div>
         <div><button class="btn btn-primary" type="submit" {% if not snapshots %}disabled{% endif %}>切换快照</button></div>
@@ -88,6 +94,7 @@
           <span><i class="legend-swatch" style="background:#ef7777"></i>超容量或异常</span>
           <span><i class="legend-swatch" style="background:#adb5bd"></i>不可用</span>
           <span><i class="legend-swatch" style="background:#fff;border:3px solid #0d6efd"></i>当前选择</span>
+          <span><i class="bi bi-lock-fill lock-legend me-1" aria-hidden="true"></i>已锁定</span>
         </div>
       </div>
       <div class="d-flex flex-wrap align-items-center gap-2">
@@ -98,8 +105,14 @@
         </button>
         {% endif %}
         <div class="btn-group btn-group-sm" role="group" aria-label="图形缩放"><button class="btn btn-outline-secondary" type="button" data-zoom="out" aria-label="缩小">−</button><button class="btn btn-outline-secondary" type="button" data-zoom="reset" title="恢复默认缩放">120%</button><button class="btn btn-outline-secondary" type="button" data-zoom="in" aria-label="放大">＋</button></div>
+        <span class="small lock-legend" id="location-lock-count" aria-live="polite"></span>
+        {% if can_manage_location_locks %}
+        <form id="warehouse-lock-form" action="{% url 'warehouse_location_locks' warehouse.pk %}" hidden>{% csrf_token %}</form>
+        <button class="btn btn-sm btn-outline-danger" id="unlock-all-locations" type="button" disabled>解锁全部</button>
+        {% endif %}
       </div>
     </div>
+    <div id="warehouse-lock-feedback" class="alert mx-3 mt-2 mb-0 py-2" role="status" hidden></div>
     <div class="card-body svg-frame"><svg id="warehouse-plan" role="img" aria-label="仓库平面图"></svg></div>
   </div>
 
@@ -119,13 +132,15 @@
   {% endif %}
   <div class="modal fade" id="location-detail-modal" tabindex="-1" aria-labelledby="location-detail-title" aria-hidden="true">
     <div class="modal-dialog modal-xl modal-dialog-scrollable"><div class="modal-content">
-      <div class="modal-header"><h2 class="modal-title fs-5" id="location-detail-title">库位详情</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button></div>
+      <div class="modal-header"><h2 class="modal-title fs-5" id="location-detail-title">库位详情</h2>{% if can_manage_location_locks %}<button type="button" class="btn btn-sm btn-outline-primary ms-3" id="location-lock-toggle">锁定</button>{% endif %}<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button></div>
+      <p class="alert mx-3 mt-2 mb-0 py-2" id="location-lock-feedback" role="status" hidden></p>
       <div class="modal-body" id="location-detail"></div>
       <div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">关闭</button></div>
     </div></div>
   </div>
   {{ layout_config|json_script:"warehouse-layout-data" }}
   {{ payload|json_script:"warehouse-snapshot-data" }}
+  {{ location_locks|json_script:"warehouse-location-lock-data" }}
   {% endif %}
 </div>
 {% endblock %}
@@ -139,6 +154,16 @@
   const layout = JSON.parse(document.getElementById('warehouse-layout-data').textContent);
   const data = JSON.parse(document.getElementById('warehouse-snapshot-data').textContent);
   const slots = data.slots || {};
+  const lockForm = document.getElementById('warehouse-lock-form');
+  const lockToggle = document.getElementById('location-lock-toggle');
+  const unlockAll = document.getElementById('unlock-all-locations');
+  const lockCount = document.getElementById('location-lock-count');
+  const pageFeedback = document.getElementById('warehouse-lock-feedback');
+  const detailFeedback = document.getElementById('location-lock-feedback');
+  let lockState = JSON.parse(document.getElementById('warehouse-location-lock-data').textContent);
+  let lockedCodes = new Set(lockState.codes);
+  let lockRequestPending = false;
+  let lockGeneration = 0, detailRequest = 0;
   const plan = document.getElementById('warehouse-plan');
   let detailModal = null;
   const customerSelect = document.getElementById('visualization-customer');
@@ -176,8 +201,18 @@
       (!filters.customer || item.customer_key === filters.customer) &&
       (!filters.search || `${item.sku} ${itemFnskus(item).join(" ")}`.toLocaleLowerCase().includes(filters.search))
     );
-    const statusMatch = !filters.status || slot.status === filters.status;
+    const locked = lockedCodes.has(slot.code);
+    const statusMatch = !filters.status || (filters.status === 'locked' ? locked :
+      slot.status === filters.status && (filters.status !== 'empty' || !locked));
     return itemMatch && statusMatch;
+  }
+  function lockMark(x, y, muted) {
+    return svgEl('path', {
+      transform: 'translate(' + (x + cellW - 8) + ' ' + (y + 1) + ')',
+      d: 'M1 3V2a2 2 0 0 1 4 0v1h1v4H0V3zm1 0h2V2a1 1 0 0 0-2 0z',
+      class: 'slot-lock-mark' + (muted ? ' filtered-out' : ''),
+      'aria-hidden': 'true',
+    });
   }
   function columnState(rack, column) {
     const columnSlots = [];
@@ -248,8 +283,11 @@
         const hasFilter = filters.customer || filters.search || filters.status;
         const rect = svgEl('rect',{x,y,width:cellW-1,height:cellH-1,fill:fills[state],class:`rack-cell${selected?' selected-cell':''}${hasFilter&&!representative.some(slot=>slotMatches(slot,filters))?' filtered-out':''}`});
         rect.append(svgEl('title',{},`${rack}-${String(col).padStart(2,'0')} · ${labels[state]} · 未装箱库存 ${representative.reduce((n,s)=>n+s.total_quantity,0)} · SKU ${representative.reduce((n,s)=>n+s.sku_count,0)} · 占用体积 ${representative.reduce((n,s)=>n+s.occupied_volume,0).toFixed(3)} m³`));
+        const lockedLevels = representative.filter(slot => lockedCodes.has(slot.code)).map(slot => slot.code.split('-').at(-1)).sort();
+        if (lockedLevels.length) rect.firstChild.textContent += ' · 已锁定 ' + lockedLevels.length + ' 个：' + lockedLevels.join('、');
         header.append(rect);
-        header.append(svgEl('text',{x:x+1,y:y+11,class:'column-label'},String(col).padStart(2,'0')));
+        header.append(svgEl('text',{x:x+1,y:y+12,class:'column-label'},String(col).padStart(2,'0')));
+        if (lockedLevels.length) header.append(lockMark(x, y, rect.classList.contains('filtered-out')));
       }
       plan.append(header);
       y += cellH+rowGap;
@@ -264,7 +302,11 @@
             const slot=slots[code]; if(!slot) continue;
             const rect=svgEl('rect',{x,y,width:cellW-1,height:cellH-1,fill:fills[slot.status],class:`rack-cell${selectedLocation===code?' selected-cell':''}${filteredClass(slot,filters)}`,'data-location':code});
             rect.append(svgEl('title',{},`${code} · ${labels[slot.status]} · 未装箱库存 ${slot.total_quantity} · SKU ${slot.sku_count} · 占用体积 ${slot.occupied_volume.toFixed(3)} m³`)); plan.append(rect);
-            plan.append(svgEl('text',{x:x+(cellW-1)/2,y:y+11,class:'column-label','text-anchor':'middle'},String(level)));
+            plan.append(svgEl('text',{x:x+(cellW-1)/2,y:y+12,class:'column-label','text-anchor':'middle'},String(level)));
+            if (lockedCodes.has(code)) {
+              rect.firstChild.textContent += ' · 已锁定';
+              plan.append(lockMark(x, y, rect.classList.contains('filtered-out')));
+            }
           }
           y+=cellH;
         }
@@ -273,10 +315,14 @@
     });
     applyZoom();
   }
-  function renderLocationQr(code) {
+  function renderLocationQr(code, locked, verified) {
     const section = document.createElement('section');
     section.className = 'col-auto';
     section.id = 'location-qr';
+    if (!verified) {
+      section.textContent = '暂时无法确认锁定状态，二维码未显示。';
+      return section;
+    }
     try {
       const qr = window.qrcode(0, 'M');
       qr.addData(code, 'Alphanumeric');
@@ -292,7 +338,30 @@
         }
       }
       svg.append(svgEl('path', {d: modules, fill: '#000'}));
-      section.prepend(svg);
+      const frame = document.createElement('div');
+      frame.className = 'location-qr-frame';
+      frame.append(svg);
+      if (locked) {
+        // Keep the original symbol in place, but hide all three scanner finder patterns.
+        svg.setAttribute('aria-hidden', 'true');
+        frame.setAttribute('role', 'img');
+        frame.setAttribute('aria-label', '库位已锁定，二维码不可扫描');
+        const cover = svgEl('svg', {
+          class: 'qr-blocked', viewBox: '0 0 ' + dimension + ' ' + dimension, 'aria-hidden': 'true',
+        });
+        cover.append(svgEl('rect', {width: dimension, height: dimension, fill: '#fff', opacity: .7}));
+        const near = quiet - 1, far = dimension - quiet - 8;
+        for (const [x, y] of [[near, near], [far, near], [near, far]]) {
+          cover.append(svgEl('rect', {x, y, width: 9, height: 9, fill: '#fff', 'data-finder-mask': ''}));
+        }
+        const start = quiet + 1, end = dimension - start;
+        cover.append(svgEl('path', {
+          d: 'M' + start + ' ' + start + 'L' + end + ' ' + end + 'M' + end + ' ' + start + 'L' + start + ' ' + end,
+          fill: 'none', stroke: '#c92a35', 'stroke-width': 2.8, 'stroke-linecap': 'round',
+        }));
+        frame.append(cover);
+      }
+      section.append(frame);
     } catch (error) {
       const fallback = document.createElement('small');
       fallback.className = 'd-block text-body-secondary';
@@ -325,7 +394,7 @@
       row.append(col);
     }
   }
-  function renderDetail(code) {
+  function renderDetail(code, verified = true) {
     const slot=slots[code]; if(!slot) return;
     detailModal = detailModal || bootstrap.Modal.getOrCreateInstance(document.getElementById('location-detail-modal'));
     selectedLocation=code;
@@ -333,9 +402,10 @@
     const body=document.getElementById('location-detail');
     const summary = document.createElement('div');
     summary.className = 'row g-3 align-items-center mb-3';
-    summary.append(renderLocationQr(code));
+    const locked = lockedCodes.has(code);
+    summary.append(renderLocationQr(code, locked, verified));
     addDetailMetrics(summary, [
-      ['库位状态', labels[slot.status]],
+      ['库位状态', locked ? '已锁定（快照：' + labels[slot.status] + '）' : labels[slot.status]],
       ['SKU 种类', slot.sku_count],
       ['库存总件数', slot.total_quantity],
       ['总占用体积', slot.occupied_volume.toFixed(3) + ' m³'],
@@ -368,6 +438,8 @@
       }
       wrap.append(table);body.append(wrap);
     }
+    updateLockControls();
+    if (lockToggle && !verified) lockToggle.disabled = true;
     renderPlan(); detailModal.show();
   }
   function toggleRack(rack, restoreFocus = false) {
@@ -387,7 +459,13 @@
       return;
     }
     const code = event.target.closest('[data-location]')?.dataset.location;
-    if (code && slots[code]) renderDetail(code);
+    if (code && slots[code]) {
+      detailFeedback.hidden = true;
+      const request = ++detailRequest;
+      refreshLocks().then(verified => {
+        if (request === detailRequest) renderDetail(code, verified);
+      });
+    }
   });
   plan.addEventListener('keydown', event => {
     if (event.key !== 'Enter' && event.key !== ' ') return;
@@ -399,7 +477,94 @@
   document.querySelectorAll('[data-zoom]').forEach(button=>button.addEventListener('click',()=>{zoom=button.dataset.zoom==='in'?Math.min(2,zoom+.2):button.dataset.zoom==='out'?Math.max(.6,zoom-.2):defaultZoom;applyZoom();}));
   [customerSelect,statusSelect].forEach(input=>input.addEventListener('change',renderPlan));
   searchInput.addEventListener('input',renderPlan);
-  renderPlan();
+  function updateLockControls() {
+    lockCount.textContent = '已锁定 ' + lockedCodes.size + ' 个';
+    if (unlockAll) unlockAll.disabled = lockRequestPending || !lockedCodes.size;
+    if (lockToggle) {
+      const locked = lockedCodes.has(selectedLocation);
+      lockToggle.textContent = locked ? '解锁' : '锁定';
+      lockToggle.disabled = lockRequestPending || (!locked && slots[selectedLocation]?.status === 'unavailable');
+    }
+  }
+  function showLockFeedback(element, message, error) {
+    element.textContent = message;
+    element.classList.toggle('alert-danger', error);
+    element.classList.toggle('alert-success', !error);
+    element.hidden = false;
+  }
+  async function refreshLocks() {
+    if (lockRequestPending) return false;
+    const generation = lockGeneration;
+    try {
+      const response = await fetch(root.dataset.locationLockUrl, {
+        credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(6000),
+      });
+      if (!response.ok) return false;
+      const result = await response.json();
+      if (generation !== lockGeneration || !Array.isArray(result.codes)) return false;
+      const changed = lockState.revision !== result.revision;
+      lockState = result;
+      lockedCodes = new Set(result.codes);
+      if (changed) {
+        updateLockControls();
+        if (selectedLocation && document.getElementById('location-detail-modal').classList.contains('show')) {
+          renderDetail(selectedLocation);
+        } else {
+          renderPlan();
+        }
+      }
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+  window.setInterval(() => { if (!document.hidden) refreshLocks(); }, 10000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshLocks(); });
+  async function changeLock(action, code, feedback) {
+    if (lockRequestPending || !lockForm) return;
+    feedback.hidden = true;
+    const body = new FormData(lockForm);
+    body.set('action', action);
+    if (code) body.set('code', code);
+    body.set('revision', lockState.revision);
+    lockRequestPending = true;
+    lockGeneration += 1;
+    updateLockControls();
+    try {
+      const response = await fetch(lockForm.action, {method: 'POST', body, credentials: 'same-origin'});
+      const result = await response.json().catch(() => ({}));
+      if ((response.ok || response.status === 409) && Array.isArray(result.codes)) {
+        const previousCount = lockedCodes.size;
+        lockState = result;
+        lockedCodes = new Set(lockState.codes);
+        renderPlan();
+        if (code && selectedLocation === code && document.getElementById('location-detail-modal').classList.contains('show')) {
+          renderDetail(code);
+        }
+        if (response.status === 409) showLockFeedback(feedback, '锁定列表已变化，请按最新数量重新确认。', true);
+        else showLockFeedback(feedback, action === 'unlock_all' ? '已解锁 ' + previousCount + ' 个库位。' :
+          (lockedCodes.has(code) ? '库位已锁定。' : '库位已解锁。'), false);
+      } else {
+        const error = result.error || (response.status === 403 ?
+          '无权操作，或当前仓库已切换，请刷新页面。' : '操作未完成，请刷新后重试。');
+        showLockFeedback(feedback, error, true);
+      }
+    } catch (error) {
+      showLockFeedback(feedback, '无法确认操作结果，请刷新查看最新状态。', true);
+    } finally {
+      lockRequestPending = false;
+      updateLockControls();
+    }
+  }
+  lockToggle?.addEventListener('click', () => {
+    if (selectedLocation) changeLock(lockedCodes.has(selectedLocation) ? 'unlock' : 'lock', selectedLocation, detailFeedback);
+  });
+  unlockAll?.addEventListener('click', () => {
+    if (window.confirm('将解锁当前仓库的 ' + lockedCodes.size + ' 个库位，确定继续？')) {
+      changeLock('unlock_all', null, pageFeedback);
+    }
+  });
+  updateLockControls();
   const initialRack = root.dataset.rack;
   if (initialRack && layout.plan_rows.some(row=>row.type==='rack'&&row.rack===initialRack)) expandedRacks.add(initialRack);
   renderPlan();

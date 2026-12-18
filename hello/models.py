@@ -323,6 +323,7 @@ class WMSPermissionAnchor(AuditedModel):
             ("edit_inbound_orders", "Can edit inbound orders"),
             ("receive_inbound_orders", "Can receive inbound orders"),
             ("view_inventory_wms", "Can view WMS inventory"),
+            ("manage_location_locks", "Can manage warehouse location locks"),
             ("adjust_inventory", "Can adjust inventory"),
             ("move_inventory", "Can move inventory"),
             ("stocktake_inventory", "Can stocktake inventory"),
@@ -461,6 +462,13 @@ class Location(AuditedModel):
 # =========================
 # 6. Inventory 库存
 # =========================
+
+
+class LocationLock(models.Model):
+    """Manual reservation independent of inventory snapshots."""
+    location = models.OneToOneField(Location, on_delete=models.PROTECT, related_name="manual_lock")
+    locked_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
+    locked_at = models.DateTimeField(auto_now_add=True)
 
 
 class InventoryStatus(models.IntegerChoices):
