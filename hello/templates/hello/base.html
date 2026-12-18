@@ -1,5 +1,9 @@
 {% extends "adminlte/page.html" %}
-{% load adminlte %}
+{% load adminlte static %}
+{% block meta %}
+    {{ block.super }}
+    <link rel="icon" type="image/svg+xml" href="{% static 'hello/xi-wms-mark.svg' %}">
+{% endblock %}
 {% block title %}XIXI WMS{% endblock %}
 {% block body_class %}{% if request.GET.wms_tab %}wms-tab-page {% endif %}{% adminlte_body_classes %}{% endblock %}
 {% block extra_css %}

@@ -1,5 +1,6 @@
 from django.contrib.auth import get_user_model
 from django.contrib.staticfiles import finders
+from django.templatetags.static import static
 from django.test import TestCase
 from django.urls import reverse
 
@@ -31,6 +32,16 @@ class ListComparePageTests(TestCase):
         self.assertContains(response, "/static/hello/list_compare.js")
         self.assertIsNotNone(finders.find("hello/list_compare.js"))
         self.assertEqual(self.client.post(url, {"input_a": "not submitted"}).status_code, 405)
+
+    def test_workspace_and_login_use_brand_favicon(self):
+        favicon = f'<link rel="icon" type="image/svg+xml" href="{static("hello/xi-wms-mark.svg")}">'
+        self.assertContains(self.client.get(reverse("login")), favicon, html=True)
+        user = get_user_model().objects.create_user(username="favicon-user")
+        UserProfile.objects.filter(user=user).update(user_type=UserProfile.UserType.NORMAL_USER)
+        self.client.force_login(user)
+        for page in ("home", "list_compare"):
+            with self.subTest(page=page):
+                self.assertContains(self.client.get(reverse(page)), favicon, html=True)
 
     def test_anonymous_visitor_is_redirected_to_login(self):
         url = reverse("list_compare")
