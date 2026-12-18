@@ -159,14 +159,21 @@ def confirm_fba(path, filename, kind, warehouse, user, signature, sha256):
         if is_new:
             obj = FBAReturnDocument(kind=kind, warehouse=warehouse, method=rec["method"], code=rec["code"],
                                     customer_id=plan["customer_id"], created_by=user)
+        local_fields = {"carton_labeled_at", "carton_labeled_by", "carton_labeled_by_id"}
+        updated_fields = {"updated_by", "payload_sha256", "last_batch"}
         for k, v in rec["head"].items():
-            if k != "warehouse_label":
+            if k != "warehouse_label" and k not in local_fields:
                 setattr(obj, k, _to_datetime(v) if k in DATE_FIELDS else v)
+                updated_fields.add(k)
         if is_new or rec["parcels"]:
             obj.parcels = rec["parcels"]
+            updated_fields.add("parcels")
         obj.updated_by = user
         obj.payload_sha256, obj.last_batch = plan["digest"], batch
-        obj.save()
+        if is_new:
+            obj.save()
+        else:
+            obj.save(update_fields=updated_fields)
         if not is_new:
             obj.items.all().delete()
             obj.boxes.all().delete()

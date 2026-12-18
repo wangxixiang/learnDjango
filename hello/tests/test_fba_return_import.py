@@ -7,7 +7,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.urls import reverse
 
-from hello.models import Customer, FBABoxGroup, FBAImportBatch, FBAReturnDocument, InventoryTransaction, Warehouse
+from hello.models import Customer, FBABoxGroup, FBAImportBatch, FBAReturnDocument, InventoryTransaction, OperationLog, Warehouse
 from hello.product_import import MAIN, DOC_REL, PKG_REL
 from hello.tests.management_utils import grant_wms_access
 
@@ -77,7 +77,7 @@ class FBAReturnImportTests(TestCase):
         return self.client.post(reverse(base + "_import"), {"action": "confirm", "token": preview.context["token"]})
 
     def test_outbound_status_choices_include_absent_states_but_do_not_change_relabel_choices(self):
-        names = ["待处理", "待拣货", "待出库", "已出库"]
+        names = ["待处理", "待拣货", "待贴箱标", "待出库", "已出库", "已取消"]
         url = reverse("fba_outbound_list")
         empty = self.client.get(url)
         self.assertEqual(empty.context["statuses"], names)
@@ -88,7 +88,7 @@ class FBAReturnImportTests(TestCase):
         for name in names:
             with self.subTest(status=name):
                 result = self.client.get(url, {"status": name})
-                self.assertEqual(result.context["page_obj"].paginator.count, int(name == "待出库"))
+                self.assertEqual(result.context["page_obj"].paginator.count, int(name == "待贴箱标"))
         preview = self.preview("fba_relabel", relabel())
         self.assertEqual(self.confirm("fba_relabel", preview).status_code, 302)
         self.assertEqual(self.client.get(reverse("fba_relabel_list")).context["statuses"], ["已处理"])
@@ -249,9 +249,18 @@ class FBAReturnImportTests(TestCase):
         FBAReturnDocument.objects.filter(pk=doc.pk).update(shipping_service="Sinotans Truck", tracking_no="TRACK12", shipment_id="SHIP12")
         url = reverse("fba_outbound_list")
         params = {"order_code": "RO1", "customer_query": "OWNER1", "method": "BOX",
-                  "shipping_service": "truck", "item_query": "NEW1", "status": "待出库"}
+                  "shipping_service": "truck", "item_query": "NEW1", "status": "待贴箱标"}
         result = self.client.get(url, params)
         self.assertEqual([x.pk for x in result.context["page_obj"]], [doc.pk])
+        self.assertContains(result, '<td class="outbound-method-col">换标装箱</td>')
+        self.assertContains(result, "按换标装箱出库")
+        self.assertContains(result, "按 FNSKU 出库")
+        for heading in ("总件数", "总箱数"):
+            self.assertContains(result, f'<th scope="col" class="text-nowrap">{heading}</th>', html=True)
+        for full_name in ("客户 (OWNER1)", "客户（OWNER1）"):
+            self.customer.name = full_name
+            self.customer.save(update_fields=["name"])
+            self.assertContains(self.client.get(url, params), f'<span class="outbound-customer-name" title="{full_name}">客户</span>', html=True)
         for key, value in (("order_code", "NEW1"), ("customer_query", "TRACK12"),
                            ("method", "FNSKU"), ("shipping_service", "Unmatched"),
                            ("item_query", "RO1"), ("item_query", "TRACK12"), ("item_query", "SHIP12")):
@@ -345,7 +354,7 @@ class FBAReturnImportTests(TestCase):
 
         url = reverse("fba_outbound_list")
         listing = self.client.get(url)
-        self.assertContains(listing, '<th scope="col">SKU</th><th scope="col">FNSKU</th><th scope="col">出库方式</th>', html=True)
+        self.assertContains(listing, '<th scope="col">SKU</th><th scope="col">FNSKU</th><th scope="col" class="outbound-method-col">出库方式</th>', html=True)
         self.assertEqual({doc.code: doc.fnskus for doc in listing.context["page_obj"]},
                          {"FRO-MULTI": ["FNSKU1", "FNSKU3", "FNSKU2"], "FRO-SINGLE": ["FNSKU9"], "FRO1": ["NEW1", "NEW2"]})
         self.assertContains(listing, '<details><summary>SKU-A <span class="text-body-secondary small">+1</span></summary>'
@@ -387,13 +396,111 @@ class FBAReturnImportTests(TestCase):
         def codes(response):
             return {doc.code for doc in response.context["page_obj"]}
         self.assertEqual(codes(listing), {"FRO1", "FRO-NEW", "FRO-BLANK"})
-        required = self.client.get(url, {"relabel": "yes", "status": "待出库", "q": "OLD1"})
+        required = self.client.get(url, {"relabel": "yes", "status": "待贴箱标", "q": "OLD1"})
         self.assertEqual(codes(required), {"FRO-NEW"})
         self.assertContains(required, '<option value="yes" selected>需要</option>', html=True)
         self.assertEqual(codes(self.client.get(url, {"relabel": "no"})), {"FRO1", "FRO-BLANK"})
         self.assertEqual(codes(self.client.get(url, {"relabel": "yes", "q": "FRO-BLANK"})), set())
         self.assertEqual(codes(self.client.get(url, {"relabel": "invalid"})), codes(listing))
         self.assertNotContains(self.client.get(reverse("fba_relabel_list"), {"relabel": "yes"}), 'id="fba-relabel"')
+
+    def test_carton_label_confirm_repeat_undo_restart_and_audit(self):
+        grant_wms_access(self.user, self.warehouse, "manage_outbound_carton_labels")
+        pre = self.preview("fba_outbound", outbound())
+        self.confirm("fba_outbound", pre)
+        doc = FBAReturnDocument.objects.get()
+        url = reverse("fba_outbound_carton_label", args=[doc.pk])
+        detail = reverse("fba_outbound_detail", args=[doc.pk]) + "?wms_tab=1"
+        self.assertContains(self.client.get(detail), 'value="confirm">提交贴箱标</button>')
+        self.assertEqual(self.client.get(url).status_code, 405)
+        confirmed = self.client.post(url + "?wms_tab=1", {"action": "confirm"}, follow=True)
+        self.assertEqual(confirmed.redirect_chain, [(detail, 302)])
+        self.assertContains(confirmed, "确认贴箱标成功。", count=1)
+        doc.refresh_from_db()
+        first = doc.carton_labeled_at
+        self.assertEqual(doc.carton_labeled_by, self.user)
+        self.assertEqual(doc.display_status, "待出库")
+        self.assertEqual(self.client.get(reverse("fba_outbound_list"), {"status": "待出库"}).context["page_obj"].paginator.count, 1)
+        self.assertContains(self.client.get(detail), 'value="undo"')
+        self.client.post(url, {"action": "confirm"})
+        doc.refresh_from_db()
+        self.assertEqual(doc.carton_labeled_at, first)
+        self.assertEqual(OperationLog.objects.filter(module="OUTBOUND").count(), 1)
+        self.client.post(url, {"action": "undo", "labeled_revision": "stale"})
+        doc.refresh_from_db()
+        self.assertEqual(doc.carton_labeled_at, first)
+        self.client.post(url, {"action": "undo", "labeled_revision": first.isoformat()})
+        doc.refresh_from_db()
+        self.assertIsNone(doc.carton_labeled_at)
+        self.assertIsNone(doc.carton_labeled_by)
+        self.assertEqual(doc.display_status, "待贴箱标")
+        audit = OperationLog.objects.get(operation_type="CARTON_LABEL_UNDO")
+        self.assertEqual(audit.before_state["carton_labeled_at"], first.isoformat())
+        self.assertEqual(audit.operator, self.user)
+        self.assertEqual(audit.scope.warehouse_links.get().warehouse_id, self.warehouse.pk)
+        self.client.post(url, {"action": "confirm"})
+        doc.refresh_from_db()
+        self.assertGreater(doc.carton_labeled_at, first)
+
+    def test_list_submits_only_pending_orders_and_preserves_filters(self):
+        listing = reverse("fba_outbound_list")
+        relabel_list = reverse("fba_relabel_list")
+        self.confirm("fba_outbound", self.preview("fba_outbound", outbound()))
+        doc = FBAReturnDocument.objects.get()
+        endpoint = reverse("fba_outbound_carton_label", args=[doc.pk])
+        self.assertNotContains(self.client.get(listing), endpoint)
+        grant_wms_access(self.user, self.warehouse, "manage_outbound_carton_labels")
+        query = "page=1&wms_tab=1&order_code=FRO"
+        page = self.client.get(listing + "?" + query)
+        self.assertContains(page, 'value="confirm">提交贴箱标</button>', count=1)
+        self.assertContains(page, endpoint + "?page=1&amp;wms_tab=1&amp;order_code=FRO")
+        self.assertNotContains(self.client.get(relabel_list), "提交贴箱标")
+        result = self.client.post(endpoint + "?" + query, {"action": "confirm", "return_to": "list"}, follow=True)
+        self.assertEqual(result.redirect_chain, [(listing + "?" + query, 302)])
+        self.assertContains(result, "确认贴箱标成功。", count=1)
+        self.assertNotContains(result, 'value="confirm">提交贴箱标</button>')
+        self.assertNotContains(result, 'value="undo"')
+        doc.refresh_from_db()
+        self.assertEqual(doc.display_status, "待出库")
+
+    def test_carton_label_survives_import_and_terminal_status_blocks_undo(self):
+        grant_wms_access(self.user, self.warehouse, "manage_outbound_carton_labels")
+        self.confirm("fba_outbound", self.preview("fba_outbound", outbound()))
+        doc = FBAReturnDocument.objects.get()
+        url = reverse("fba_outbound_carton_label", args=[doc.pk])
+        self.client.post(url, {"action": "confirm"})
+        doc.refresh_from_db()
+        first = doc.carton_labeled_at
+        duplicate = self.preview("fba_outbound", outbound())
+        self.assertEqual(duplicate.context["preview"]["unchanged"], 1)
+        shipped = self.preview("fba_outbound", outbound("已出库"))
+        self.assertEqual(self.confirm("fba_outbound", shipped).status_code, 302)
+        doc.refresh_from_db()
+        self.assertEqual(doc.display_status, "已出库")
+        self.assertEqual(doc.carton_labeled_at, first)
+        self.assertEqual(doc.carton_labeled_by, self.user)
+        self.client.post(url, {"action": "undo", "labeled_revision": first.isoformat()})
+        doc.refresh_from_db()
+        self.assertEqual(doc.carton_labeled_at, first)
+        self.assertNotContains(self.client.get(reverse("fba_outbound_detail", args=[doc.pk])), 'value="undo"')
+        self.assertEqual(OperationLog.objects.filter(module="OUTBOUND").count(), 1)
+
+    def test_carton_label_permission_and_warehouse_are_enforced(self):
+        self.confirm("fba_outbound", self.preview("fba_outbound", outbound()))
+        doc = FBAReturnDocument.objects.get()
+        url = reverse("fba_outbound_carton_label", args=[doc.pk])
+        self.assertEqual(self.client.post(url, {"action": "confirm"}).status_code, 403)
+        self.assertNotContains(self.client.get(reverse("fba_outbound_detail", args=[doc.pk])), 'value="confirm"')
+        other_warehouse = Warehouse.objects.create(
+            name="Warehouse 2", code="W02", warehouse_type="OWNED",
+            country="DE", postal_code="10115", city="Berlin", street_address="Test 2",
+        )
+        other = get_user_model().objects.create_user(username="fba-other-warehouse")
+        grant_wms_access(other, other_warehouse, "view_outbound_orders", "manage_outbound_carton_labels")
+        self.client.force_login(other)
+        self.assertEqual(self.client.post(url, {"action": "confirm"}).status_code, 404)
+        doc.refresh_from_db()
+        self.assertIsNone(doc.carton_labeled_at)
 
     def test_old_export_cannot_reopen_shipped_order(self):
         pre = self.preview("fba_outbound", outbound("已出库"))

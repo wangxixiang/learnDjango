@@ -331,6 +331,7 @@ class WMSPermissionAnchor(AuditedModel):
             ("unfreeze_inventory", "Can unfreeze inventory"),
             ("view_outbound_orders", "Can view outbound orders"),
             ("edit_outbound_orders", "Can edit outbound orders"),
+            ("manage_outbound_carton_labels", "Can confirm and undo outbound carton labeling"),
             ("ship_outbound_orders", "Can ship outbound orders"),
             ("view_customer_products", "Can view customer products"),
             ("manage_customer_products", "Can manage customer products"),
@@ -955,6 +956,10 @@ class FBAReturnDocument(AuditedModel):
     completed_at = models.DateTimeField(null=True, blank=True)
     cancelled_at = models.DateTimeField(null=True, blank=True)
     shipped_at = models.DateTimeField(null=True, blank=True)
+    carton_labeled_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    carton_labeled_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+",
+    )
     item_count = models.PositiveBigIntegerField(default=0)
     box_count = models.PositiveBigIntegerField(null=True, blank=True)
     forecast_count = models.PositiveBigIntegerField(null=True, blank=True)
@@ -974,6 +979,21 @@ class FBAReturnDocument(AuditedModel):
             models.UniqueConstraint(fields=["source_system", "warehouse", "kind", "code"], name="fba_unique_source_doc")
         ]
         indexes = [models.Index(fields=["warehouse", "kind", "-source_created_at"], name="fba_doc_wh_kind_created")]
+
+
+    @property
+    def display_status(self):
+        if self.kind == self.Kind.OUTBOUND and self.source_status == "待出库" and self.carton_labeled_at is None:
+            return "待贴箱标"
+        return self.source_status
+
+    @classmethod
+    def outbound_status_filter(cls, status):
+        if status == "待贴箱标":
+            return models.Q(source_status="待出库", carton_labeled_at__isnull=True)
+        if status == "待出库":
+            return models.Q(source_status=status, carton_labeled_at__isnull=False)
+        return models.Q(source_status=status)
 
 
 class FBAReturnItem(models.Model):

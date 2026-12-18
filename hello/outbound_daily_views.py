@@ -19,7 +19,7 @@ from hello.services.wms_permissions import require_wms_permission
 QUEUE_SECTIONS = (
     ("待处理", "待处理", "processing"),
     ("待拣货", "待拣货", "picking"),
-    (None, "待贴箱标", "waiting-labels"),
+    ("待贴箱标", "待贴箱标", "waiting-labels"),
     ("待出库", "待出库", "dispatch"),
 )
 SHIPPED_SECTION = "shipped"
@@ -86,6 +86,7 @@ def outbound_daily_report(request):
     done = rows.filter(source_status="已出库")
     shipped = _in_days(done, "shipped_at", start, end)
     started = _in_days(rows, "submitted_at", start, end)
+    labeled = _in_days(rows, "carton_labeled_at", start, end)
 
     def documents(qs):
         orders = list(qs.defer("recipient_info", "parcels", "remark"))
@@ -101,10 +102,10 @@ def outbound_daily_report(request):
     queued = rows.annotate(queue_date=Coalesce("submitted_at", "source_created_at")).order_by("queue_date", "pk")
     sections = [
         section("当日开始处理", "started", "started", started.order_by("-submitted_at", "-pk")),
-        section("当日贴箱标", "carton-labels", "labels", rows.none()),
+        section("当日贴箱标", "carton-labels", "labels", labeled.order_by("-carton_labeled_at", "-pk")),
         section("当日已出库", SHIPPED_SECTION, "shipped", shipped.order_by("-shipped_at", "-pk")),
-        *(section(title, key, "pending" if status else "labels_pending",
-                  queued.filter(source_status=status) if status else rows.none())
+        *(section(title, key, "labels_pending" if status == "待贴箱标" else "pending",
+                  queued.filter(FBAReturnDocument.outbound_status_filter(status)))
           for status, title, key in QUEUE_SECTIONS),
     ]
     attach_outbound_product_codes([order for block in sections for order in block["orders"]])
@@ -114,7 +115,7 @@ def outbound_daily_report(request):
         "customers": customers, "methods": METHODS, "channels": sorted(channel_names.items(), key=lambda p: p[1].casefold()),
         "customer": customer, "method": method, "channel": channel,
         "started": started.aggregate(**PROCESS_METRICS), "shipped": shipped.aggregate(**METRICS),
-        "sections": sections,
+        "sections": sections, "labeled": labeled.aggregate(**METRICS),
         "last_import": FBAImportBatch.objects.filter(kind="OUT", warehouse=warehouse)
         .order_by("-created_at").values_list("created_at", flat=True).first(),
     }

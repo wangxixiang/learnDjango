@@ -7,24 +7,27 @@ from collections import defaultdict
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
-from django.db import IntegrityError, OperationalError
+from django.db import IntegrityError, OperationalError, transaction
 from django.db.models import Exists, OuterRef, Q
 from django.db.models.functions import Trim
+from django.http import HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.cache import never_cache
-from django.views.decorators.http import require_http_methods, require_safe
+from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
 from hello.fba_return_import import confirm_fba, precheck_fba
 from hello.fba_return_parser import FBAFileError, RECIPIENT_FIELDS
-from hello.models import FBABoxContent, FBABoxGroup, FBAReturnDocument, FBAReturnItem
+from hello.models import FBABoxContent, FBABoxGroup, FBAReturnDocument, FBAReturnItem, OperationLogScope
+from hello.services.operation_log import create_operation_log
 from hello.services.measurement_display import total_box_weight_kg
 from hello.services.warehouse_access import require_current_warehouse
 from hello.services.wms_permissions import has_wms_permission, require_wms_permission
 from hello.snapshot_uploads import discard_staged_upload, stage_uploaded_file, staged_upload_path
 
 TITLES = {"OUT": ("出库单", "fba_outbound"), "LABEL": ("换标单", "fba_relabel")}
-OUTBOUND_FILTER_STATUSES = ("待处理", "待拣货", "待出库", "已出库")
+OUTBOUND_FILTER_STATUSES = ("待处理", "待拣货", "待贴箱标", "待出库", "已出库", "已取消")
 SHIPPING_CHANNELS = (
     ("SPK", "客户自提"),
     ("DE-DHL", "DHL-DO"),
@@ -142,7 +145,7 @@ def document_list(request, kind):
             qs = qs.filter(Q(items__sku__icontains=item) | Q(items__fnsku__icontains=item)
                            | Q(items__new_fnsku__icontains=item)).distinct()
     if status:
-        qs = qs.filter(source_status=status)
+        qs = qs.filter(FBAReturnDocument.outbound_status_filter(status)) if kind == "OUT" else qs.filter(source_status=status)
     relabel = request.GET.get("relabel", "") if kind == "OUT" else ""
     if relabel not in ("yes", "no"):
         relabel = ""
@@ -157,6 +160,8 @@ def document_list(request, kind):
         documents = list(page.object_list)
         attach_outbound_product_codes(documents)
         for doc in documents:
+            full_name = doc.customer.name
+            doc.customer_short_name = full_name.replace("（", "(").partition("(")[0].strip() or full_name
             doc.shipping_display = SHIPPING_ALIASES.get(_channel_key(doc.shipping_service), ("", doc.shipping_service))[1]
         # For box-based dispatch, new_fnsku is the existing label on the packed goods.
         fnsku_ids = [doc.pk for doc in documents if doc.method == "FNSKU"]
@@ -178,16 +183,72 @@ def document_list(request, kind):
         "shipping_choices": shipping_choices, "selected_shipping": selected_shipping,
         "customer_choices": customer_choices, "selected_customers": selected_customers,
         "params": query.urlencode(), "can_import": has_wms_permission(request.user, "edit_outbound_orders"),
+        "can_label_from_list": kind == "OUT" and warehouse.is_active
+                               and has_wms_permission(request.user, "manage_outbound_carton_labels"),
+        "label_list_query": request.GET.urlencode(),
     })
 
 
 @never_cache
+@require_POST
+@transaction.atomic
+def outbound_carton_label(request, pk):
+    require_wms_permission(request.user, "manage_outbound_carton_labels")
+    warehouse = require_current_warehouse(request, write=True)
+    scoped = FBAReturnDocument.objects.filter(warehouse=warehouse, kind=FBAReturnDocument.Kind.OUTBOUND)
+    order = get_object_or_404(scoped.select_for_update().only(
+        "code", "source_status", "carton_labeled_at", "carton_labeled_by",
+    ), pk=pk)
+    action = request.POST.get("action")
+    if action not in {"confirm", "undo"}:
+        return HttpResponseBadRequest("无效的贴箱标操作。")
+    if action == "confirm" and request.POST.get("return_to") == "list":
+        query = request.GET.urlencode()
+        url = reverse("fba_outbound_list") + ("?" + query if query else "")
+    else:
+        url = reverse("fba_outbound_detail", args=[pk]) + ("?wms_tab=1" if request.GET.get("wms_tab") == "1" else "")
+    if order.source_status != "待出库":
+        messages.warning(request, "领星状态已变化，当前不能确认或撤销贴箱标。")
+        return redirect(url)
+
+    prior_time = order.carton_labeled_at
+    if action == "confirm" and prior_time is not None:
+        return redirect(url)  # Repeated confirmation keeps the original stamp.
+    if action == "undo" and (
+        prior_time is None or request.POST.get("labeled_revision") != prior_time.isoformat()
+    ):
+        messages.warning(request, "贴箱标记录已变化，请查看最新状态后再操作。")
+        return redirect(url)
+
+    stamp = timezone.now() if action == "confirm" else None
+    operator_id = request.user.pk if stamp else None
+    changed = scoped.filter(pk=pk, source_status="待出库", carton_labeled_at=prior_time).update(
+        carton_labeled_at=stamp, carton_labeled_by_id=operator_id, updated_by=request.user,
+    )
+    if not changed:
+        messages.warning(request, "出库单已变化，请查看最新状态后再操作。")
+        return redirect(url)
+    description = "确认贴箱标" if stamp else "撤销贴箱标"
+    create_operation_log(
+        "CARTON_LABEL_CONFIRM" if stamp else "CARTON_LABEL_UNDO",
+        "OUTBOUND", "FBAReturnDocument", pk, order.code, description,
+        operator=request.user,
+        before_state={"carton_labeled_at": prior_time.isoformat() if prior_time else None,
+                      "carton_labeled_by_id": order.carton_labeled_by_id},
+        after_state={"carton_labeled_at": stamp.isoformat() if stamp else None,
+                     "carton_labeled_by_id": operator_id},
+        scope_type=OperationLogScope.ScopeType.WAREHOUSE, warehouse_ids=[warehouse.pk],
+    )
+    messages.success(request, description + "成功。")
+    return redirect(url)
+
+
 @never_cache
 @require_safe
 def document_detail(request, kind, pk):
     require_wms_permission(request.user, "view_outbound_orders")
     warehouse = require_current_warehouse(request)
-    document = get_object_or_404(FBAReturnDocument.objects.select_related("customer", "last_batch"),
+    document = get_object_or_404(FBAReturnDocument.objects.select_related("customer", "last_batch", "carton_labeled_by"),
                                  pk=pk, kind=kind, warehouse=warehouse)
     boxes = list(document.boxes.prefetch_related("items").order_by("code"))
     by_code = {}
@@ -217,6 +278,10 @@ def document_detail(request, kind, pk):
     items = list(document.items.order_by("sku", "pk"))
     return render(request, "hello/fba_document_detail.html", {
         **context, "doc": document, "boxes": boxes, "totals": totals,
+        "can_label": kind == "OUT" and document.source_status == "待出库" and warehouse.is_active
+                     and has_wms_permission(request.user, "manage_outbound_carton_labels"),
+        "labeled_revision": document.carton_labeled_at.isoformat() if document.carton_labeled_at else "",
+        "carton_label_url": reverse("fba_outbound_carton_label", args=[pk]) + context["flag"] if kind == "OUT" else "",
         "box_weight_kg": total_box_weight_kg([(box.count, box.weight) for box in boxes]) if kind == "OUT" else None,
         "items": items,
         "product_totals": {
@@ -228,9 +293,10 @@ def document_detail(request, kind, pk):
             for field, label, _ in RECIPIENT_FIELDS
         ] if kind == "OUT" else (),
         "outbound_timeline": (
-            ("创建时间", document.source_created_at),
-            ("提交时间", document.submitted_at),
-            ("出库时间", document.shipped_at),
+            ("创建时间", document.source_created_at, False),
+            ("提交时间", document.submitted_at, False),
+            ("贴箱标时间", document.carton_labeled_at, True),
+            ("出库时间", document.shipped_at, False),
         ) if kind == "OUT" else (),
     })
 

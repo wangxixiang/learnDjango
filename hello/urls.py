@@ -64,6 +64,7 @@ urlpatterns = [
     path("outbound/fba/", fba_return_views.document_list, {"kind": "OUT"}, name="fba_outbound_list"),
     path("outbound/fba/import/", fba_return_views.document_import, {"kind": "OUT"}, name="fba_outbound_import"),
     path("outbound/fba/<int:pk>/", fba_return_views.document_detail, {"kind": "OUT"}, name="fba_outbound_detail"),
+    path("outbound/fba/<int:pk>/carton-label/", fba_return_views.outbound_carton_label, name="fba_outbound_carton_label"),
     path("outbound/relabel/", fba_return_views.document_list, {"kind": "LABEL"}, name="fba_relabel_list"),
     path("outbound/relabel/import/", fba_return_views.document_import, {"kind": "LABEL"}, name="fba_relabel_import"),
     path("outbound/relabel/<int:pk>/", fba_return_views.document_detail, {"kind": "LABEL"}, name="fba_relabel_detail"),

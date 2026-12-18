@@ -4,6 +4,9 @@
 {% block extra_css %}{{ block.super }}
 <style>
   .shipping-picker { position: relative; }
+  .outbound-method-col { min-width: 5.5rem; white-space: nowrap; }
+  .outbound-customer-col { min-width: 6rem; white-space: nowrap; }
+  .outbound-customer-name { display: block; max-width: 11rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .shipping-picker > summary { cursor: pointer; display: list-item; list-style-position: inside; }
   .shipping-panel { position: absolute; inset-inline-start: 0; z-index: 20; width: min(21rem, 85vw); }
   .shipping-options { max-height: 13rem; overflow: auto; overflow-wrap: anywhere; }
@@ -12,7 +15,7 @@
 {% endblock %}
 {% block content %}
 <div class="container-fluid py-3">
-  {% for message in messages %}<div class="alert alert-{{ message.tags|default:'info' }}">{{ message }}</div>{% endfor %}
+  {% if kind != "OUT" %}{% for message in messages %}<div class="alert alert-{{ message.tags|default:'info' }}">{{ message }}</div>{% endfor %}{% endif %}
   <div class="card">
     <div class="card-body">
       <form method="get" class="row g-2 align-items-end">
@@ -26,7 +29,7 @@
         {% else %}
         <div class="col-sm-6 col-lg-5"><label class="form-label" for="fba-q">搜索</label><input id="fba-q" name="q" class="form-control" value="{{ q }}" placeholder="单号、客户、SKU、FNSKU 或跟踪号"></div>
         {% endif %}
-        <div class="col-sm-3{% if kind == 'OUT' %} col-lg-2{% endif %}"><label class="form-label" for="fba-status">领星状态</label><select id="fba-status" name="status" class="form-select"><option value="">全部</option>{% for s in statuses %}<option {% if s == status %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></div>
+        <div class="col-sm-3{% if kind == 'OUT' %} col-lg-2{% endif %}"><label class="form-label" for="fba-status">{% if kind == 'OUT' %}出库状态{% else %}领星状态{% endif %}</label><select id="fba-status" name="status" class="form-select"><option value="">全部</option>{% for s in statuses %}<option {% if s == status %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></div>
         {% if kind == "OUT" %}
         <div class="col-sm-3 col-lg-2"><label class="form-label" for="fba-relabel">是否换标</label><select id="fba-relabel" name="relabel" class="form-select"><option value="">全部</option><option value="yes"{% if relabel == "yes" %} selected{% endif %}>需要</option><option value="no"{% if relabel == "no" %} selected{% endif %}>不需要</option></select></div>
         {% endif %}
@@ -35,12 +38,22 @@
     </div>
     <div class="table-responsive">
       <table class="table table-striped table-hover align-middle mb-0">
-        <thead><tr><th scope="col">单号</th><th scope="col">客户</th>{% if kind == "OUT" %}<th scope="col">SKU</th><th scope="col">FNSKU</th><th scope="col">出库方式</th>{% else %}<th scope="col">方式</th>{% endif %}<th scope="col">领星状态</th><th scope="col">总件数</th><th scope="col">总箱数</th><th scope="col">领星创建时间</th>{% if kind == "OUT" %}<th scope="col">物流渠道</th><th scope="col">物流跟踪号</th><th scope="col">FBA Shipment ID</th><th scope="col">Reference Number</th><th scope="col">换标</th><th scope="col">新条码</th>{% endif %}</tr></thead>
+        <thead><tr><th scope="col">单号</th><th scope="col"{% if kind == "OUT" %} class="outbound-customer-col"{% endif %}>客户</th>{% if kind == "OUT" %}<th scope="col">SKU</th><th scope="col">FNSKU</th><th scope="col" class="outbound-method-col">出库方式</th>{% else %}<th scope="col">方式</th>{% endif %}<th scope="col"{% if kind == 'OUT' %} class="text-nowrap"{% endif %}>{% if kind == 'OUT' %}出库状态{% else %}领星状态{% endif %}</th><th scope="col"{% if kind == "OUT" %} class="text-nowrap"{% endif %}>总件数</th><th scope="col"{% if kind == "OUT" %} class="text-nowrap"{% endif %}>总箱数</th><th scope="col">领星创建时间</th>{% if kind == "OUT" %}<th scope="col">物流渠道</th><th scope="col">物流跟踪号</th><th scope="col">FBA Shipment ID</th><th scope="col">Reference Number</th><th scope="col">换标</th><th scope="col">新条码</th><th scope="col" class="text-nowrap">操作</th>{% endif %}</tr></thead>
         <tbody>
           {% for item in page_obj %}
-          <tr><td class="text-nowrap"><a {% if kind == "OUT" %}data-wms-tab-link{% else %}data-wms-same-tab{% endif %} href="{% url detail_route item.pk %}{{ flag }}">{{ item.code }}</a></td><td>{{ item.customer.name }}</td>{% if kind == "OUT" %}<td class="text-nowrap">{% if item.skus|length > 1 %}<details><summary>{{ item.skus.0 }} <span class="text-body-secondary small">+{{ item.skus|length|add:"-1" }}</span></summary>{% for sku in item.skus|slice:"1:" %}<div class="ps-3">{{ sku }}</div>{% endfor %}</details>{% else %}{{ item.skus.0|default:"—" }}{% endif %}</td><td class="text-nowrap">{% if item.fnskus|length > 1 %}<details><summary>{{ item.fnskus.0 }} <span class="text-body-secondary small">+{{ item.fnskus|length|add:"-1" }}</span></summary>{% for fnsku in item.fnskus|slice:"1:" %}<div class="ps-3">{{ fnsku }}</div>{% endfor %}</details>{% else %}{{ item.fnskus.0|default:"—" }}{% endif %}</td>{% endif %}<td>{{ item.get_method_display }}</td><td>{{ item.source_status }}</td><td>{{ item.item_count }}{% if kind == "LABEL" and item.forecast_count is not None %} / {{ item.forecast_count }}（预报）{% endif %}</td><td>{{ item.box_count|default_if_none:"—" }}</td><td class="text-nowrap">{{ item.source_created_at|date:"Y-m-d H:i:s" }}</td>{% if kind == "OUT" %}<td>{{ item.shipping_display|default:"—" }}</td><td>{{ item.tracking_no|default:"—" }}</td><td class="text-nowrap">{{ item.shipment_id|default:"—" }}</td><td class="text-nowrap">{{ item.reference_no|default:"—" }}</td><td class="text-nowrap">{% if item.new_barcodes %}需要{% endif %}</td><td>{{ item.new_barcodes|join:"、" }}</td>{% endif %}</tr>
+          <tr><td class="text-nowrap"><a {% if kind == "OUT" %}data-wms-tab-link{% else %}data-wms-same-tab{% endif %} href="{% url detail_route item.pk %}{{ flag }}">{{ item.code }}</a></td><td{% if kind == "OUT" %} class="outbound-customer-col"{% endif %}>{% if kind == "OUT" %}<span class="outbound-customer-name" title="{{ item.customer.name }}">{{ item.customer_short_name }}</span>{% else %}{{ item.customer.name }}{% endif %}</td>{% if kind == "OUT" %}<td class="text-nowrap">{% if item.skus|length > 1 %}<details><summary>{{ item.skus.0 }} <span class="text-body-secondary small">+{{ item.skus|length|add:"-1" }}</span></summary>{% for sku in item.skus|slice:"1:" %}<div class="ps-3">{{ sku }}</div>{% endfor %}</details>{% else %}{{ item.skus.0|default:"—" }}{% endif %}</td><td class="text-nowrap">{% if item.fnskus|length > 1 %}<details><summary>{{ item.fnskus.0 }} <span class="text-body-secondary small">+{{ item.fnskus|length|add:"-1" }}</span></summary>{% for fnsku in item.fnskus|slice:"1:" %}<div class="ps-3">{{ fnsku }}</div>{% endfor %}</details>{% else %}{{ item.fnskus.0|default:"—" }}{% endif %}</td>{% endif %}<td{% if kind == "OUT" %} class="outbound-method-col"{% endif %}>{% if kind == "OUT" and item.method == "FNSKU" %}FNSKU{% elif kind == "OUT" and item.method == "BOX" %}换标装箱{% else %}{{ item.get_method_display }}{% endif %}</td><td{% if kind == "OUT" %} class="text-nowrap"{% endif %}>{{ item.display_status }}</td><td{% if kind == "OUT" %} class="text-nowrap"{% endif %}>{{ item.item_count }}{% if kind == "LABEL" and item.forecast_count is not None %} / {{ item.forecast_count }}（预报）{% endif %}</td><td{% if kind == "OUT" %} class="text-nowrap"{% endif %}>{{ item.box_count|default_if_none:"—" }}</td><td class="text-nowrap">{{ item.source_created_at|date:"Y-m-d H:i:s" }}</td>{% if kind == "OUT" %}<td>{{ item.shipping_display|default:"—" }}</td><td>{{ item.tracking_no|default:"—" }}</td><td class="text-nowrap">{{ item.shipment_id|default:"—" }}</td><td class="text-nowrap">{{ item.reference_no|default:"—" }}</td><td class="text-nowrap">{% if item.new_barcodes %}需要{% endif %}</td><td>{{ item.new_barcodes|join:"、" }}</td>
+            <td class="text-nowrap">
+              {% if can_label_from_list and item.display_status == "待贴箱标" %}
+              <form class="m-0" method="post" action="{% url 'fba_outbound_carton_label' item.pk %}{% if label_list_query %}?{{ label_list_query }}{% endif %}">
+                {% csrf_token %}
+                <input type="hidden" name="return_to" value="list">
+                <button class="btn btn-sm btn-primary" type="submit" name="action" value="confirm">提交贴箱标</button>
+              </form>
+              {% endif %}
+            </td>
+            {% endif %}</tr>
           {% empty %}
-          <tr><td colspan="{% if kind == 'OUT' %}15{% else %}7{% endif %}" class="text-center text-body-secondary py-4">没有找到{{ title }}</td></tr>
+          <tr><td colspan="{% if kind == 'OUT' %}16{% else %}7{% endif %}" class="text-center text-body-secondary py-4">没有找到{{ title }}</td></tr>
           {% endfor %}
         </tbody>
       </table>

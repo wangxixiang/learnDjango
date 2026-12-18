@@ -38,6 +38,7 @@ OPERATION_LOG_MODULE_LABELS = {
     "WAREHOUSE": "仓库",
     "INBOUND": "入库",
     "INVENTORY": "库存",
+    "OUTBOUND": "出库",
 }
 OPERATION_LOG_TYPE_LABELS = {
     "USER_CREATE": "创建用户",
@@ -63,6 +64,8 @@ OPERATION_LOG_TYPE_LABELS = {
     "LOCATION_LOCK": "锁定库位",
     "LOCATION_UNLOCK": "解锁库位",
     "LOCATION_UNLOCK_ALL": "批量解锁库位",
+    "CARTON_LABEL_CONFIRM": "确认贴箱标",
+    "CARTON_LABEL_UNDO": "撤销贴箱标",
 }
 
 def _gate(request, code):

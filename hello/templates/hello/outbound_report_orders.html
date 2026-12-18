@@ -17,6 +17,7 @@
       <td>{{ order.box_count|default_if_none:"—" }}</td><td>{{ order.item_count }}</td>
       <td class="text-nowrap">
         {% if mode == "shipped" %}{{ order.shipped_at|timezone:"Europe/Berlin"|date:"Y-m-d H:i" }}
+        {% elif mode == "labels" %}{{ order.carton_labeled_at|timezone:"Europe/Berlin"|date:"Y-m-d H:i" }}
         {% elif order.submitted_at %}{{ order.submitted_at|timezone:"Europe/Berlin"|date:"Y-m-d H:i" }}
         {% else %}{{ order.source_created_at|timezone:"Europe/Berlin"|date:"Y-m-d H:i" }} <span class="text-body-secondary small">未提交</span>{% endif %}
       </td>

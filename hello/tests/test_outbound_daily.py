@@ -66,7 +66,7 @@ class OutboundDailyReportTests(TestCase):
         self.assertEqual(res.context["shipped"], {"orders": 2, "pieces": 10, "boxes": 2, "missing_boxes": 1})
         sections = res.context["sections"]
         self.assertEqual([s["title"] for s in sections], ["当日开始处理", "当日贴箱标", "当日已出库", "待处理", "待拣货", "待贴箱标", "待出库"])
-        self.assertEqual(self.codes(res), [[], [], ["MISSING-BOXES", "IN-DAY"], ["TO-PROCESS"], ["NEW-PENDING"], [], ["OLD-PENDING"]])
+        self.assertEqual(self.codes(res), [[], [], ["MISSING-BOXES", "IN-DAY"], ["TO-PROCESS"], ["NEW-PENDING"], ["OLD-PENDING"], []])
         self.assertContains(res, reverse("fba_outbound_detail", args=[first.pk]) + "?wms_tab=1")
         self.assertNotContains(res, "MISSING-TIME")
         for code in ("DAY-BEFORE", "DAY-AFTER", "CANCELLED-ORDER", "FOREIGN-WAREHOUSE", "RELABEL-ONLY"):
@@ -87,11 +87,11 @@ class OutboundDailyReportTests(TestCase):
             "customer": self.customer.pk, "channel": "DE-DHL", "method": "FNSKU",
         })
         self.assertEqual(res.context["shipped"]["orders"], 2)
-        self.assertEqual(self.codes(res), [[], [], ["NEXT-DAY", "SELECTED"], [], [], [], ["PENDING-SELECTED"]])
+        self.assertEqual(self.codes(res), [[], [], ["NEXT-DAY", "SELECTED"], [], [], ["PENDING-SELECTED"], []])
         historical = self.client.get(self.url, {"start": "2026-07-05", "end": "2026-07-05",
                                                "customer": self.customer.pk, "channel": "DE-DHL", "method": "FNSKU"})
         self.assertEqual(historical.context["shipped"]["orders"], 1)
-        self.assertEqual(self.codes(historical), [[], [], ["NEXT-DAY"], [], [], [], ["PENDING-SELECTED"]])
+        self.assertEqual(self.codes(historical), [[], [], ["NEXT-DAY"], [], [], ["PENDING-SELECTED"], []])
         self.assertEqual(historical.context["sections"][2]["copy_codes"], "NEXT-DAY")
 
     def test_workflow_totals_use_independent_berlin_event_days(self):
@@ -102,11 +102,11 @@ class OutboundDailyReportTests(TestCase):
         res = self.client.get(self.url, {"start": "2026-07-03", "end": "2026-07-04", "day": "2026-07-03"})
         self.assertEqual(res.context["started"], {"orders": 2, "pieces": 10})
         self.assertEqual(res.context["shipped"], {"orders": 1, "pieces": 5, "boxes": 2, "missing_boxes": 0})
-        self.assertEqual(self.codes(res), [["CROSSES-DAYS", "STARTED-ONLY"], [], ["CROSSES-DAYS"], ["CREATED-ONLY"], [], [], ["STARTED-ONLY"]])
+        self.assertEqual(self.codes(res), [["CROSSES-DAYS", "STARTED-ONLY"], [], ["CROSSES-DAYS"], ["CREATED-ONLY"], [], ["STARTED-ONLY"], []])
         self.assertEqual(res.context["sections"][0]["copy_codes"], "CROSSES-DAYS\nSTARTED-ONLY")
         self.assertContains(res, "暂无贴箱标数据。")
-        self.assertContains(res, "暂无待贴箱标数据。")
-        self.assertContains(res, 'data-copy-target="waiting-labels-order-codes" disabled')
+        self.assertNotContains(res, "暂无待贴箱标数据。")
+        self.assertNotContains(res, 'data-copy-target="waiting-labels-order-codes" disabled')
         self.assertContains(res, 'data-copy-target="carton-labels-order-codes" disabled')
         self.assertNotContains(res, '<th scope="col">状态</th>', html=True)
         self.assertContains(res, "出库日报")
@@ -116,7 +116,22 @@ class OutboundDailyReportTests(TestCase):
         for label in ("开始处理单数", "开始处理件数", "贴箱标单数", "贴箱标件数", "贴箱标箱数",
                       "出库单数", "出库件数", "出库箱数"):
             self.assertContains(res, f'<div class="text-body-secondary">{label}</div>', html=True)
-        self.assertContains(res, 'aria-label="暂无数据"', count=3)
+        self.assertEqual(res.context["labeled"]["orders"], 0)
+
+    def test_carton_label_statistics_use_berlin_day_and_only_effective_stamps(self):
+        self.order("LABELED-DISPATCH", source_status="待出库", shipped_at=None, carton_labeled_at=self.stamp(3, 22))
+        self.order("LABELED-SHIPPED", carton_labeled_at=self.stamp(4, 21), box_count=None)
+        self.order("PAST-LABEL", source_status="待出库", shipped_at=None, carton_labeled_at=self.stamp(3, 21))
+        self.order("NEXT-LABEL", source_status="待出库", shipped_at=None, carton_labeled_at=self.stamp(4, 22))
+        self.order("UNDONE", source_status="待出库", shipped_at=None)
+        self.order("OTHER-WH-LABEL", warehouse=self.other, carton_labeled_at=self.stamp(4))
+        response = self.client.get(self.url, self.range)
+        self.assertEqual(response.context["labeled"], {"orders": 2, "pieces": 10, "boxes": 2, "missing_boxes": 1})
+        self.assertEqual(self.codes(response)[1], ["LABELED-SHIPPED", "LABELED-DISPATCH"])
+        self.assertEqual(self.codes(response)[5], ["UNDONE"])
+        self.assertIn("LABELED-DISPATCH", self.codes(response)[6])
+        self.assertContains(response, "2026-07-04 23:00")
+        self.assertNotContains(response, "OTHER-WH-LABEL")
 
     def test_product_codes_match_outbound_list(self):
         normal = self.order("WITH-SKU", submitted_at=self.stamp(4),
@@ -172,11 +187,11 @@ class OutboundDailyReportTests(TestCase):
         self.assertContains(res, 'data-copy-text="REPORT-20"')
         self.assertContains(res, 'data-copy-text="REPORT-00"')
         self.assertContains(res, 'data-copy-target="picking-order-codes" disabled')
-        self.assertEqual(res.context["sections"][6]["copy_codes"].splitlines(),
+        self.assertEqual(res.context["sections"][5]["copy_codes"].splitlines(),
                          [f"REPORT-{i:02}" for i in range(22)])
         self.assertEqual(res.context["sections"][3]["copy_codes"], "QUEUE-OTHER")
         self.assertNotContains(res, "FILTERED-OUT")
-        self.assertEqual(len(res.context["sections"][6]["orders"]), 22)
+        self.assertEqual(len(res.context["sections"][5]["orders"]), 22)
         self.assertEqual(self.codes(res)[3], ["QUEUE-OTHER"])
         self.assertNotContains(res, "dispatch_page=")
         self.assertNotContains(res, "daily_page=")

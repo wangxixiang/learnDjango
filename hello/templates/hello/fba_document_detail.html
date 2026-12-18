@@ -4,7 +4,9 @@
 {% block content_header %}{% endblock %}
 {% block extra_css %}{{ block.super }}
 <style>
-  .outbound-progress { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; }
+  #fba-document-actions { display: inline-grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
+  #fba-document-actions form .btn { width: 100%; }
+  .outbound-progress { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .75rem; }
   .outbound-step { position: relative; text-align: center; padding: .5rem .25rem; }
   .outbound-step:not(:last-child)::after { content: ""; position: absolute; top: 1.2rem; left: 50%; width: calc(100% + .75rem); height: 2px; background: var(--bs-border-color, #dee2e6); }
   .outbound-step.is-done:not(:last-child)::after { background: var(--bs-success, #198754); }
@@ -25,15 +27,37 @@
 {% endblock %}
 {% block content %}
 <div class="container-fluid py-3">
-  <div class="d-flex justify-content-between align-items-start mb-3"><div><h1 class="h4 mb-1">{{ doc.code }} <span class="badge text-bg-secondary">{{ doc.source_status }}</span></h1>{% if kind != "OUT" %}<p class="mb-0 text-body-secondary">领星 FBA {{ title }} · {{ doc.get_method_display }}</p>{% endif %}</div><a class="btn btn-outline-secondary" {% if kind == "OUT" %}data-wms-return-to-list{% else %}data-wms-same-tab{% endif %} href="{{ list_url }}">返回{{ title }}{% if kind != "OUT" %}列表{% endif %}</a></div>
+  <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+    <div>
+      <h1 class="h4 mb-1">{{ doc.code }} <span class="badge text-bg-secondary">{{ doc.display_status }}</span></h1>
+      {% if kind != "OUT" %}<p class="mb-0 text-body-secondary">领星 FBA {{ title }} · {{ doc.get_method_display }}</p>{% endif %}
+    </div>
+    <div class="ms-auto text-end">
+      <div class="gap-2" id="fba-document-actions">
+        {% if can_label %}
+        <form class="m-0" method="post" action="{{ carton_label_url }}"{% if doc.carton_labeled_at %} onsubmit="return window.confirm('撤销后，此单将回到待贴箱标，并从贴箱标日报统计中移除。确定撤销？')"{% endif %}>
+          {% csrf_token %}
+          {% if doc.carton_labeled_at %}
+          <input type="hidden" name="labeled_revision" value="{{ labeled_revision }}">
+          <button class="btn btn-outline-danger text-nowrap" type="submit" name="action" value="undo">撤销贴箱标</button>
+          {% else %}
+          <button class="btn btn-primary text-nowrap" type="submit" name="action" value="confirm">提交贴箱标</button>
+          {% endif %}
+        </form>
+        {% endif %}
+        <a class="btn btn-outline-secondary text-nowrap" {% if kind == "OUT" %}data-wms-return-to-list{% else %}data-wms-same-tab{% endif %} href="{{ list_url }}">返回{{ title }}{% if kind != "OUT" %}列表{% endif %}</a>
+      </div>
+    </div>
+  </div>
   {% if outbound_timeline %}
   <section class="card mb-3" aria-label="出库流程（德国时间）">
     <ol class="card-body outbound-progress list-unstyled mb-0">
-      {% for label, stamp in outbound_timeline %}
+      {% for label, stamp, is_carton_label in outbound_timeline %}
       <li class="outbound-step{% if stamp %} is-done{% endif %}">
         <span class="outbound-dot" aria-hidden="true">{% if stamp %}✓{% else %}○{% endif %}</span>
         <span class="outbound-step-label">{{ label }}</span>
         {% if stamp %}<time class="outbound-step-time" datetime="{{ stamp|date:'c' }}">{{ stamp|timezone:"Europe/Berlin"|date:"Y-m-d H:i:s" }}</time>
+          {% if is_carton_label %}<span class="outbound-step-time">贴箱标人：{% if doc.carton_labeled_by %}{{ doc.carton_labeled_by.get_full_name|default:doc.carton_labeled_by.get_username }}{% else %}—{% endif %}</span>{% endif %}
         {% else %}<span class="visually-hidden">未记录时间</span>{% endif %}
       </li>
       {% endfor %}
@@ -46,6 +70,7 @@
     <dl class="outbound-info mb-0">
       <div><dt>客户</dt><dd>{{ doc.source_customer|default:"—" }}</dd></div>
       <div><dt>出库方式</dt><dd>{{ doc.get_method_display }}</dd></div>
+      <div><dt>领星状态</dt><dd>{{ doc.source_status }}</dd></div>
       <div><dt>总件数 / 总箱数</dt><dd>{{ doc.item_count }} 件 / {{ doc.box_count|default_if_none:"—" }} 箱</dd></div>
       <div><dt>FBA 货件 / 参考单号</dt><dd>{{ doc.shipment_id|default:"—" }} / {{ doc.reference_no|default:"—" }}</dd></div>
       <div><dt>物流渠道 / 跟踪号</dt><dd>{{ doc.shipping_service|default:"—" }} / {{ doc.tracking_no|default:"—" }}</dd></div>

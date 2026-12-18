@@ -37,9 +37,13 @@
     <div class="row row-cols-2 row-cols-md-4 g-3 outbound-report-summary">
       {% include "hello/outbound_report_summary_card.html" with label="开始处理单数" value=started.orders only %}
       {% include "hello/outbound_report_summary_card.html" with label="开始处理件数" value=started.pieces only %}
-      {% include "hello/outbound_report_summary_card.html" with label="贴箱标单数" pending=True only %}
-      {% include "hello/outbound_report_summary_card.html" with label="贴箱标件数" pending=True only %}
-      {% include "hello/outbound_report_summary_card.html" with label="贴箱标箱数" pending=True only %}
+      {% include "hello/outbound_report_summary_card.html" with label="贴箱标单数" value=labeled.orders only %}
+      {% include "hello/outbound_report_summary_card.html" with label="贴箱标件数" value=labeled.pieces only %}
+      {% if labeled.orders %}
+        {% include "hello/outbound_report_summary_card.html" with label="贴箱标箱数" value=labeled.boxes only %}
+      {% else %}
+        {% include "hello/outbound_report_summary_card.html" with label="贴箱标箱数" value=0 only %}
+      {% endif %}
       {% include "hello/outbound_report_summary_card.html" with label="出库单数" value=shipped.orders only %}
       {% include "hello/outbound_report_summary_card.html" with label="出库件数" value=shipped.pieces only %}
       {% if shipped.orders %}
@@ -48,6 +52,7 @@
         {% include "hello/outbound_report_summary_card.html" with label="出库箱数" value=0 only %}
       {% endif %}
     </div>
+    {% if labeled.missing_boxes %}<p class="small text-warning mt-2 mb-0">有 {{ labeled.missing_boxes }} 单已贴箱标但未提供箱数，未计入贴箱标箱数合计。</p>{% endif %}
     {% if shipped.missing_boxes %}<p class="small text-warning mt-2 mb-0">有 {{ shipped.missing_boxes }} 单未提供箱数，未计入箱数合计。</p>{% endif %}
   </section>
 
@@ -55,10 +60,10 @@
   <section class="card mb-3" id="{{ section.id }}" aria-labelledby="{{ section.id }}-heading">
     <div class="card-header">
       <div class="d-flex align-items-center gap-2 flex-wrap mb-1">
-        <h2 class="h5 mb-0" id="{{ section.id }}-heading">{{ section.title }}{% if section.mode != "labels" and section.mode != "labels_pending" %}（共 {{ section.orders|length }} 单）{% endif %}</h2>
+        <h2 class="h5 mb-0" id="{{ section.id }}-heading">{{ section.title }}（共 {{ section.orders|length }} 单）</h2>
         <button class="btn btn-outline-secondary btn-sm" type="button" data-copy-target="{{ section.id }}-order-codes"{% if not section.copy_codes %} disabled{% endif %}><i class="bi bi-clipboard me-1" aria-hidden="true"></i>复制全部单号</button>
       </div>
-      <p class="small text-body-secondary mb-0">{% if section.mode == "shipped" %}{{ start }} 至 {{ end }} · 按德国当地实际出库时间{% elif section.mode == "started" %}{{ start }} 至 {{ end }} · 按德国当地提交时间{% elif section.mode == "labels" %}暂未接入贴箱标数据{% elif section.mode == "labels_pending" %}暂未接入待贴箱标数据{% else %}当前状态 · 旧单也显示{% endif %}</p>
+      <p class="small text-body-secondary mb-0">{% if section.mode == "shipped" %}{{ start }} 至 {{ end }} · 按德国当地实际出库时间{% elif section.mode == "started" %}{{ start }} 至 {{ end }} · 按德国当地提交时间{% elif section.mode == "labels" %}{{ start }} 至 {{ end }} · 按德国当地贴箱标时间{% else %}当前状态 · 旧单也显示{% endif %}</p>
     </div>
     <textarea id="{{ section.id }}-order-codes" class="d-none" aria-hidden="true" readonly>{{ section.copy_codes }}</textarea>
     {% include "hello/outbound_report_orders.html" with orders=section.orders flag=flag mode=section.mode only %}
