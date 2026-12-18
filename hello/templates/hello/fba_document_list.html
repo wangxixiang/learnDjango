@@ -34,6 +34,7 @@
         <div class="col-sm-3 col-lg-2"><label class="form-label" for="fba-relabel">是否换标</label><select id="fba-relabel" name="relabel" class="form-select"><option value="">全部</option><option value="yes"{% if relabel == "yes" %} selected{% endif %}>需要</option><option value="no"{% if relabel == "no" %} selected{% endif %}>不需要</option></select></div>
         {% endif %}
         <div class="col-auto d-flex flex-wrap gap-2"><button type="submit" class="btn btn-primary">搜索</button><a class="btn btn-outline-secondary" data-wms-same-tab href="{{ list_url }}">重置</a>{% if can_import %}<a class="btn btn-outline-primary" href="{{ import_url }}">导入 Excel</a>{% endif %}</div>
+        {% if kind == "OUT" %}<div class="col-auto ms-auto">{% include "hello/copy_filtered_order_codes.html" %}</div>{% endif %}
       </form>
     </div>
     <div class="table-responsive">
@@ -128,4 +129,5 @@
   }
 })();
 </script>
+{% if kind == "OUT" %}{% include "hello/report_clipboard.html" %}{% endif %}
 {% endblock %}

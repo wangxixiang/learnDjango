@@ -193,6 +193,9 @@ def inbound_list(request):
         "hello/inbound_list.html",
         {
             "inbound_orders": page_obj,
+            "filtered_order_codes": "\n".join(
+                inbound_orders.prefetch_related(None).values_list("code", flat=True).iterator()
+            ),
             "page_obj": page_obj,
             "paginator": paginator,
             "page_size": page_size,

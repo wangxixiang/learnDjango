@@ -1,0 +1,2 @@
+<button type="button" class="btn btn-outline-secondary text-nowrap" data-copy-target="filtered-order-codes"{% if not filtered_order_codes %} disabled{% endif %}><i class="bi bi-clipboard me-1" aria-hidden="true"></i>复制全部单号</button>
+<textarea id="filtered-order-codes" hidden readonly>{{ filtered_order_codes }}</textarea>

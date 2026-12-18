@@ -166,7 +166,8 @@ def document_list(request, kind):
             Exists(box_rows.filter(box__document_id=OuterRef("pk")))
         )
         qs = qs.filter(needs_relabel if relabel == "yes" else ~needs_relabel)
-    page = Paginator(qs.order_by("-source_created_at", "-pk"), 25).get_page(request.GET.get("page"))
+    qs = qs.order_by("-source_created_at", "-pk")
+    page = Paginator(qs, 25).get_page(request.GET.get("page"))
     if kind == "OUT":
         documents = list(page.object_list)
         attach_outbound_product_codes(documents)
@@ -197,6 +198,7 @@ def document_list(request, kind):
         "can_label_from_list": kind == "OUT" and warehouse.is_active
                                and has_wms_permission(request.user, "manage_outbound_carton_labels"),
         "label_list_query": request.GET.urlencode(),
+        "filtered_order_codes": "\n".join(qs.values_list("code", flat=True).iterator()) if kind == "OUT" else "",
     })
 
 

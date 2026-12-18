@@ -93,6 +93,35 @@ class FBAReturnImportTests(TestCase):
         self.assertEqual(self.confirm("fba_relabel", preview).status_code, 302)
         self.assertEqual(self.client.get(reverse("fba_relabel_list")).context["statuses"], ["已处理"])
 
+    def test_copy_all_outbound_codes_filters_across_pages_without_relabel(self):
+        pre = self.preview("fba_outbound", outbound())
+        self.assertEqual(self.confirm("fba_outbound", pre).status_code, 302)
+        sample = FBAReturnDocument.objects.get(kind="OUT")
+        FBAReturnDocument.objects.bulk_create([
+            FBAReturnDocument(
+                kind="OUT", method="BOX", code=f"COPY-OUT-{index:02}",
+                warehouse=self.warehouse, customer=self.customer, source_status=sample.source_status,
+                source_created_at=sample.source_created_at, last_batch=sample.last_batch,
+            ) for index in range(28)
+        ])
+        FBAReturnDocument.objects.create(
+            kind="OUT", method="FNSKU", code="COPY-OUT-OTHER-METHOD", warehouse=self.warehouse,
+            customer=self.customer, source_status=sample.source_status,
+            source_created_at=sample.source_created_at, last_batch=sample.last_batch,
+        )
+        url = reverse("fba_outbound_list")
+        params = dict(order_code="COPY-OUT", method="BOX", page=2)
+        response = self.client.get(url, params)
+        self.assertEqual(len(response.context["page_obj"]), 3)
+        expected = "\n".join(f"COPY-OUT-{index:02}" for index in reversed(range(28)))
+        self.assertEqual(response.context["filtered_order_codes"], expected)
+        self.assertContains(response, f'<textarea id="filtered-order-codes" hidden readonly>{expected}</textarea>', html=True)
+        self.assertContains(response, 'data-copy-target="filtered-order-codes">')
+        empty = self.client.get(url, dict(params, order_code="NOT-FOUND"))
+        self.assertEqual(empty.context["filtered_order_codes"], "")
+        self.assertContains(empty, 'data-copy-target="filtered-order-codes" disabled>')
+        self.assertNotContains(self.client.get(reverse("fba_relabel_list")), 'data-copy-target="filtered-order-codes"')
+
     def test_import_both_and_cross_link_without_double_count_or_stock_change(self):
         pre = self.preview("fba_outbound", outbound())
         self.assertContains(pre, "确认导入")

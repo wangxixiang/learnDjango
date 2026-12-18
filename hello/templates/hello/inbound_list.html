@@ -13,13 +13,13 @@
             gap: 1rem;
             align-items: end;
         }
-        .inbound-filter-actions { display: flex; gap: .5rem; white-space: nowrap; }
+        .inbound-filter-actions { display: flex; gap: .5rem; white-space: nowrap; flex-wrap: wrap; justify-content: flex-end; }
         .inbound-status-counted { color: #fff; background-color: #0f766e; }
         .inbound-status-putawaying { color: #fff; background-color: #6f42c1; }
         .inbound-status-putawayed { color: #fff; background-color: #146c43; }
         .inbound-table-scroll { max-height: min(60vh, 38rem); overflow: auto; }
         .inbound-table-scroll thead th { position: sticky; top: 0; z-index: 2; background-color: #f8f9fa; }
-        @media (max-width: 1199.98px) {
+        @media (max-width: 1399.98px) {
             .inbound-filter-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
             .inbound-filter-actions { grid-column: 1 / -1; }
         }
@@ -75,6 +75,7 @@
                         <button class="btn btn-primary" type="submit">查询</button>
                         <a class="btn btn-outline-secondary" href="{% url 'inbound_list' %}{% if request.GET.wms_tab %}?wms_tab=1{% endif %}">清空</a>
                         <a class="btn btn-primary" href="{% url 'inbound_import' %}{% if request.GET.wms_tab %}?wms_tab=1{% endif %}">导入 Excel</a>
+                        {% include "hello/copy_filtered_order_codes.html" %}
                     </div>
                 </div>
             </form>
@@ -154,4 +155,7 @@
         </div>
     </div>
 </div>
+{% endblock %}
+{% block extra_js %}{{ block.super }}
+{% include "hello/report_clipboard.html" %}
 {% endblock %}

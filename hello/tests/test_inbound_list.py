@@ -50,6 +50,31 @@ class InboundListTest(TestCase):
         self.assertEqual(response.context["paginator"].per_page, 50)
         self.assertEqual(response.context["paginator"].count, 6)
 
+    def test_copy_all_codes_matches_filters_across_every_page(self):
+        for index in range(25):
+            InboundOrder.objects.create(
+                code=f"COPY-IN-{index:02}", customer=self.customer_a,
+                warehouse=self.warehouse_a, status=InboundStatus.DRAFT,
+            )
+        InboundOrder.objects.create(
+            code="COPY-IN-OTHER-WAREHOUSE", customer=self.customer_a,
+            warehouse=self.warehouse_b, status=InboundStatus.DRAFT,
+        )
+        InboundOrder.objects.create(
+            code="COPY-IN-OTHER-STATUS", customer=self.customer_a,
+            warehouse=self.warehouse_a, status=InboundStatus.SIGNED,
+        )
+        params = dict(inbound_number="COPY-IN", status=InboundStatus.DRAFT, page_size=20, page=2)
+        response = self.get_list(params)
+        self.assertEqual(len(response.context["page_obj"]), 5)
+        expected = "\n".join(f"COPY-IN-{index:02}" for index in reversed(range(25)))
+        self.assertEqual(response.context["filtered_order_codes"], expected)
+        self.assertContains(response, f'<textarea id="filtered-order-codes" hidden readonly>{expected}</textarea>', html=True)
+        self.assertContains(response, 'data-copy-target="filtered-order-codes">')
+        empty = self.get_list(dict(params, inbound_number="NOT-FOUND"))
+        self.assertEqual(empty.context["filtered_order_codes"], "")
+        self.assertContains(empty, 'data-copy-target="filtered-order-codes" disabled>')
+
     def test_tab_mode_is_preserved_when_submitting_filters(self):
         response = self.get_list({"wms_tab": "1"})
 
@@ -181,7 +206,7 @@ class InboundListTest(TestCase):
     def test_small_result_set_shows_all_pages_without_ellipsis(self):
         response = self.get_list({"page_size": "20"})
         self.assertEqual(response.context["page_numbers"], [1])
-        self.assertNotContains(response, "...")
+        self.assertNotContains(response, '<span class="page-link" aria-hidden="true">…</span>', html=True)
 
     def test_seven_pages_show_every_page_number(self):
         for index in range(115):
@@ -192,7 +217,7 @@ class InboundListTest(TestCase):
         response = self.get_list({"page_size": "20"})
         self.assertEqual(response.context["paginator"].num_pages, 7)
         self.assertEqual(response.context["page_numbers"], list(range(1, 8)))
-        self.assertNotContains(response, "...")
+        self.assertNotContains(response, '<span class="page-link" aria-hidden="true">…</span>', html=True)
 
     def test_empty_results_show_friendly_message(self):
         response = self.get_list({"inbound_number": "DOES-NOT-EXIST"})
