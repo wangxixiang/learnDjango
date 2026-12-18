@@ -437,6 +437,11 @@ class Location(AuditedModel):
         verbose_name="库位类型",
     )
     priority = models.IntegerField(default=0)
+    picking_priority = models.PositiveIntegerField(null=True, blank=True, default=None, verbose_name="拣货推荐优先级")
+
+    @property
+    def effective_picking_priority(self):
+        return self.priority if self.picking_priority is None else self.picking_priority
 
     class Meta:
         constraints = [

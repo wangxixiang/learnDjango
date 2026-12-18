@@ -1,0 +1,103 @@
+{% extends "hello/base.html" %}
+{% block content_header %}{% endblock %}
+{% block content %}
+<div class="container-fluid">
+    {% if kind == "zone" %}
+        {% url 'zone_directory' as list_url %}{% url 'zone_directory_create' as create_url %}{% url 'zone_directory_import' as import_url %}{% url 'zone_directory_export' as export_url %}
+    {% else %}
+        {% url 'location_directory' as list_url %}{% url 'location_directory_create' as create_url %}{% url 'location_directory_import' as import_url %}{% url 'location_directory_export' as export_url %}
+    {% endif %}
+    <form method="get" action="{{ list_url }}" class="card card-body mb-3">
+        {% if request.GET.wms_tab %}<input type="hidden" name="wms_tab" value="1">{% endif %}
+        <input type="hidden" name="page_size" value="{{ page_size }}">
+        <div class="d-flex flex-wrap gap-2 align-items-center">
+            <select class="form-select form-select-sm w-auto" name="type" aria-label="类型">
+                <option value="">{% if kind == "zone" %}库区类型{% else %}库位类型{% endif %}</option>
+                {% for code,label in types %}<option value="{{ code }}" {% if selected.type == code %}selected{% endif %}>{{ label }}</option>{% endfor %}
+            </select>
+            {% if kind == "zone" %}
+            <select class="form-select form-select-sm w-auto" name="search_by" aria-label="搜索字段">
+                <option value="code">库区编码</option>
+                <option value="name" {% if selected.search_by == 'name' %}selected{% endif %}>库区名称</option>
+            </select>
+            {% else %}
+            <select class="form-select form-select-sm w-auto" name="zone" aria-label="所属库区">
+                <option value="">所属库区</option>
+                {% for z in zones %}<option value="{{ z.pk }}" {% if selected.zone == z.pk|stringformat:"s" %}selected{% endif %}>{{ z.name }} ({{ z.code }})</option>{% endfor %}
+            </select>
+            <select class="form-select form-select-sm w-auto" name="empty" aria-label="空库位">
+                <option value="">空库位</option>
+                <option value="yes" {% if selected.empty == "yes" %}selected{% endif %}>是</option>
+                <option value="no" {% if selected.empty == "no" %}selected{% endif %}>否</option>
+            </select>
+            <select class="form-select form-select-sm w-auto" name="sort" aria-label="排序">
+                <option value="">按库位编码</option>
+                <option value="priority" {% if selected.sort == "priority" %}selected{% endif %}>展示优先级从高到低</option>
+                <option value="picking_priority" {% if selected.sort == "picking_priority" %}selected{% endif %}>推荐优先级从高到低</option>
+            </select>
+            {% endif %}
+            <input class="form-control form-control-sm w-auto" type="search" name="q" value="{{ selected.q }}" aria-label="搜索" placeholder="{% if kind == "zone" %}输入编号或名称{% else %}输入库位编码{% endif %}">
+            {% if kind == "zone" %}
+            <label class="small text-nowrap">包含库位数</label>
+            <input class="form-control form-control-sm" style="width:7rem" type="number" min="0" name="minimum" value="{{ selected.minimum }}" aria-label="最少库位数" placeholder="最小数量">
+            <input class="form-control form-control-sm" style="width:7rem" type="number" min="0" name="maximum" value="{{ selected.maximum }}" aria-label="最多库位数" placeholder="最大数量">
+            {% endif %}
+            <button type="submit" class="btn btn-primary btn-sm">搜索</button>
+            <a class="btn btn-outline-secondary btn-sm" href="{{ list_url }}">重置</a>
+        </div>
+    </form>
+    <div class="card">
+        <div class="card-header d-flex align-items-center gap-2 flex-wrap">
+            <a class="btn btn-sm btn-primary" href="{{ create_url }}">新建</a>
+            <a class="btn btn-sm btn-outline-secondary" href="{{ import_url }}">导入</a>
+            <a class="btn btn-sm btn-outline-secondary" href="{{ export_url }}?{{ filter_query }}" download>导出当前筛选</a>
+            {% if kind != "zone" %}<small class="ms-auto text-body-secondary">空位按最近库存快照的未装箱库存和本系统库存判断；手动锁定单独显示。</small>{% endif %}
+        </div>
+        <div class="table-responsive">
+            <table class="table table-sm table-hover align-middle mb-0">
+            <thead class="table-light text-nowrap">
+                {% if kind == "zone" %}<tr><th>库区编码</th><th>库区名称</th><th>库区类型</th><th>包含库位数</th><th>备注</th><th>操作</th></tr>
+                {% else %}<tr><th>库位编码</th><th>库位类型</th><th>所属库区</th><th>库区类型</th><th>是否为空库位</th><th>拣货单库位展示优先级</th><th>拣货推荐优先级</th><th>操作</th></tr>{% endif %}
+            </thead>
+            <tbody>
+            {% for obj in page_obj %}
+                <tr>
+                    <td class="text-nowrap fw-semibold">{{ obj.code }}</td>
+                {% if kind == "zone" %}
+                    <td>{{ obj.name }}</td><td>{{ obj.get_zone_type_display }}</td>
+                    <td><a href="{% url 'location_directory' %}?zone={{ obj.pk }}">{{ obj.location_count }}</a></td><td>{{ obj.notes|default:"—" }}</td>
+                    {% url 'zone_directory_edit' obj.pk as edit_url %}{% url 'zone_directory_delete' obj.pk as delete_url %}
+                {% else %}
+                    <td class="text-nowrap">{{ obj.get_location_type_display }}</td>
+                    <td>{% if obj.warehouse_zone %}{{ obj.warehouse_zone.name }} ({{ obj.warehouse_zone.code }}){% else %}—{% endif %}</td>
+                    <td class="text-nowrap">{{ obj.warehouse_zone.get_zone_type_display|default:"—" }}</td>
+                    <td class="text-nowrap">{% if obj.live_stock or obj.snapshot_stock %}否{% elif snapshot %}是{% else %}未知{% endif %}{% if obj.manual_lock %} <span class="badge text-bg-warning">已锁定</span>{% endif %}</td>
+                    <td>{{ obj.priority }}</td><td>{{ obj.effective_picking_priority }}</td>
+                    {% url 'location_directory_edit' obj.pk as edit_url %}{% url 'location_directory_delete' obj.pk as delete_url %}
+                {% endif %}
+                    <td class="text-nowrap">
+                        <a class="btn btn-sm btn-link" href="{{ edit_url }}">编辑</a>
+                        <form class="d-inline" method="post" action="{{ delete_url }}" onsubmit="return confirm(this.dataset.confirm)" data-confirm="确定删除 {{ obj.code }}？该操作不可撤销。">
+                            {% csrf_token %}<button type="submit" class="btn btn-sm btn-link text-danger">删除</button>
+                        </form>
+                    </td>
+                </tr>
+            {% empty %}<tr><td colspan="{% if kind == 'zone' %}6{% else %}8{% endif %}" class="text-center text-body-secondary py-4">没有符合条件的记录</td></tr>{% endfor %}
+            </tbody></table>
+        </div>
+        <div class="card-footer d-flex gap-3 justify-content-end align-items-center flex-wrap">
+            <span class="small text-body-secondary">共 {{ page_obj.paginator.count }} 条 · 第 {{ page_obj.number }} / {{ page_obj.paginator.num_pages }} 页</span>
+            {% if page_obj.has_previous %}<a href="?{{ filter_query }}&amp;page={{ page_obj.previous_page_number }}">上一页</a>{% endif %}
+            {% if page_obj.has_next %}<a href="?{{ filter_query }}&amp;page={{ page_obj.next_page_number }}">下一页</a>{% endif %}
+            <form method="get" class="d-flex gap-2 align-items-center">
+                {% for key,value in filters %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
+                <label for="directory-page-size" class="small text-nowrap">每页</label>
+                <select id="directory-page-size" name="page_size" class="form-select form-select-sm w-auto">
+                    {% for n in sizes %}<option {% if n == page_size %}selected{% endif %}>{{ n }}</option>{% endfor %}
+                </select>
+                <button class="btn btn-outline-secondary btn-sm">应用</button>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}

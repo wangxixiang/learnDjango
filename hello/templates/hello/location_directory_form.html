@@ -1,0 +1,35 @@
+{% extends "hello/base.html" %}
+{% block page_title %}{% if importing %}导入{% elif object %}编辑{% else %}新建{% endif %}{% if kind == "zone" %}库区{% else %}库位{% endif %}{% endblock %}
+{% block content %}
+<div class="container-fluid">
+    {% if kind == 'zone' %}{% url 'zone_directory' as list_url %}{% url 'zone_directory_export' as template_url %}
+    {% else %}{% url 'location_directory' as list_url %}{% url 'location_directory_export' as template_url %}{% endif %}
+    <div class="card" style="max-width: 46rem">
+        <div class="card-header"><h1 class="h5 mb-0">{% if importing %}导入{% elif object %}编辑{% else %}新建{% endif %}{% if kind == "zone" %}库区{% else %}库位{% endif %}</h1></div>
+        <form method="post" enctype="multipart/form-data">
+            <div class="card-body">
+                {% csrf_token %}
+                {% if importing %}
+                    <p>只新增记录，不覆盖原数据。同编码且字段完全一致时跳过；有冲突则整批不写入。</p>
+                    <p><a href="{{ template_url }}?template=1" download>下载 Excel 导入模板</a>{% if kind != 'zone' %}，也可以直接上传领星的库位工作簿。{% endif %}</p>
+                    <label class="form-label" for="directory-import">选择 .xlsx 文件</label>
+                    <input class="form-control" id="directory-import" name="file" type="file" accept=".xlsx" required>
+                {% else %}
+                    {{ form.non_field_errors }}
+                    {% for field in form %}
+                        <div class="mb-3">
+                            {{ field.label_tag }} {{ field }} {{ field.errors }}
+                            {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
+                        </div>
+                    {% endfor %}
+                    {% if object %}<small class="text-body-secondary">为避免历史库存和货架布局失去关联，已有记录的编码不在此处修改。</small>{% endif %}
+                {% endif %}
+            </div>
+            <div class="card-footer d-flex gap-2">
+                <button type="submit" class="btn btn-primary">{% if importing %}导入{% else %}保存{% endif %}</button>
+                <a class="btn btn-outline-secondary" href="{{ list_url }}">返回列表</a>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

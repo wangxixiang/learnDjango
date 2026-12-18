@@ -4,6 +4,8 @@ from django.views.generic import TemplateView
 from . import account_views, fba_return_views, management_views, outbound_daily_views, product_views, views
 
 
+from hello import location_directory
+
 urlpatterns = [
     path("", views.home, name="home"),
     path("profile/", management_views.profile, name="profile"),
@@ -23,6 +25,18 @@ urlpatterns = [
     path("roles/<int:role_id>/", management_views.role_edit, name="role_edit"),
     path("roles/<int:role_id>/toggle/", management_views.role_toggle, name="role_toggle"),
     path("warehouses/", management_views.warehouse_list, name="warehouse_list"),
+    path("warehouse-zones/", location_directory.directory_list, {"kind": "zone"}, name="zone_directory"),
+    path("warehouse-zones/new/", location_directory.directory_edit, {"kind": "zone"}, name="zone_directory_create"),
+    path("warehouse-zones/import/", location_directory.directory_import, {"kind": "zone"}, name="zone_directory_import"),
+    path("warehouse-zones/export/", location_directory.directory_export, {"kind": "zone"}, name="zone_directory_export"),
+    path("warehouse-zones/<int:pk>/edit/", location_directory.directory_edit, {"kind": "zone"}, name="zone_directory_edit"),
+    path("warehouse-zones/<int:pk>/delete/", location_directory.directory_delete, {"kind": "zone"}, name="zone_directory_delete"),
+    path("warehouse-locations/", location_directory.directory_list, {"kind": "location"}, name="location_directory"),
+    path("warehouse-locations/new/", location_directory.directory_edit, {"kind": "location"}, name="location_directory_create"),
+    path("warehouse-locations/import/", location_directory.directory_import, {"kind": "location"}, name="location_directory_import"),
+    path("warehouse-locations/export/", location_directory.directory_export, {"kind": "location"}, name="location_directory_export"),
+    path("warehouse-locations/<int:pk>/edit/", location_directory.directory_edit, {"kind": "location"}, name="location_directory_edit"),
+    path("warehouse-locations/<int:pk>/delete/", location_directory.directory_delete, {"kind": "location"}, name="location_directory_delete"),
 
     path("warehouses/<int:warehouse_id>/", management_views.warehouse_edit, name="warehouse_edit"),
     path("warehouses/<int:warehouse_id>/toggle/", management_views.warehouse_toggle, name="warehouse_toggle"),
