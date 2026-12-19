@@ -141,7 +141,7 @@
     <div class="card-header">{% if kind == "OUT" %}<h2 class="outbound-section-title">商品明细</h2>{% else %}商品明细{% endif %}</div>
     {% endif %}
     <div class="table-responsive"><table class="table table-sm mb-0"><thead><tr><th>SKU</th><th>商品名称</th><th>原 FNSKU</th><th>新 FNSKU{% if kind != "OUT" %} / 条码{% endif %}</th><th>{% if kind == "OUT" %}件数{% else %}数量{% endif %}</th><th>本地商品</th></tr></thead><tbody>
-      {% for line in items %}<tr><td{% if kind == "OUT" %} class="text-nowrap"{% endif %}>{{ line.sku|default:"—" }}{% if kind == "OUT" and line.sku %}<button type="button" class="btn btn-sm btn-outline-secondary ms-1 py-0 px-1" data-copy-text="{{ line.sku }}" title="复制 SKU" aria-label="复制 SKU"><i class="bi bi-clipboard" aria-hidden="true"></i></button>{% endif %}</td><td>{{ line.name|default:"—" }}</td><td>{{ line.fnsku|default:"—" }}</td><td>{{ line.new_fnsku|default:"—" }}</td><td>{{ line.quantity }}</td><td>{% if line.product_id %}已匹配{% else %}未匹配{% endif %}</td></tr>
+      {% for line in items %}<tr><td{% if kind == "OUT" %} class="text-nowrap"{% endif %}>{{ line.sku|default:"—" }}{% if kind == "OUT" and line.sku %}<button type="button" class="btn btn-sm btn-outline-secondary ms-1 py-0 px-1" data-copy-text="{{ line.sku }}" title="复制 SKU" aria-label="复制 SKU"><i class="bi bi-clipboard" aria-hidden="true"></i></button>{% endif %}</td><td>{{ line.display_name|default:"—" }}</td><td>{{ line.fnsku|default:"—" }}</td><td>{{ line.new_fnsku|default:"—" }}</td><td>{{ line.quantity }}</td><td>{% if line.product_id %}已匹配{% else %}未匹配{% endif %}</td></tr>
       {% empty %}<tr><td colspan="6" class="text-body-secondary">源文件没有商品明细。</td></tr>{% endfor %}
     </tbody></table></div></div>
   <div class="card mb-3">
@@ -183,7 +183,7 @@
             {% endif %}
             <td class="text-nowrap">{% if doc.method == "BOX" %}{{ line.new_fnsku|default:"—" }}{% else %}{{ line.fnsku|default:"—" }}{% endif %}</td>
             <td class="text-nowrap">{{ line.sku|default:"—" }}{% if line.sku %}<button type="button" class="btn btn-sm btn-outline-secondary ms-1 py-0 px-1" data-copy-text="{{ line.sku }}" title="复制 SKU" aria-label="复制 SKU"><i class="bi bi-clipboard" aria-hidden="true"></i></button>{% endif %}</td>
-            <td>{{ line.name|default:"—" }}</td><td>{{ line.per_box }}</td>
+            <td>{{ line.display_name|default:"—" }}</td><td>{{ line.per_box }}</td>
             <td>{{ line.relabel|yesno:"是,否,—" }}</td>
             <td class="text-nowrap">{% if doc.method == "FNSKU" %}{{ line.new_fnsku|default:"—" }}{% else %}—{% endif %}</td>
           </tr>
@@ -204,7 +204,7 @@
           {% for link in box.links %}<a data-wms-same-tab href="{{ link.url }}">{{ link.code }}</a>（{{ link.count }} 箱，{{ link.status }}）{% if not forloop.last %}、{% endif %}{% endfor %}
         </p>{% elif box.has_ambiguous_source %}<p class="text-warning mt-2">同一箱型找到多张来源单，未自动关联。</p>{% elif doc.method == "BOX" %}<p class="text-body-secondary mt-2">还未匹配同仓同客户的换标单。</p>{% endif %}
         <div class="table-responsive mt-2"><table class="table table-sm mb-0"><thead><tr><th>SKU</th><th>名称</th><th>原 FNSKU</th><th>新 FNSKU / 条码</th><th>每箱件数</th></tr></thead><tbody>
-        {% for line in box.items.all %}<tr><td>{{ line.sku|default:"—" }}</td><td>{{ line.name|default:"—" }}</td><td>{{ line.fnsku|default:"—" }}</td><td>{{ line.new_fnsku|default:"—" }}</td><td>{{ line.per_box }}</td></tr>{% endfor %}
+        {% for line in box.items.all %}<tr><td>{{ line.sku|default:"—" }}</td><td>{{ line.display_name|default:"—" }}</td><td>{{ line.fnsku|default:"—" }}</td><td>{{ line.new_fnsku|default:"—" }}</td><td>{{ line.per_box }}</td></tr>{% endfor %}
         </tbody></table></div>
       </details>
       {% empty %}<p class="text-body-secondary mb-0">源文件没有装箱明细。</p>{% endfor %}

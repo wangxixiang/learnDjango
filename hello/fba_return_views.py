@@ -9,7 +9,7 @@ from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
 from django.db import IntegrityError, OperationalError, transaction
 from django.db.models import Exists, OuterRef, Q
-from django.db.models.functions import Trim
+from django.db.models.functions import Trim, Upper
 from django.http import HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -19,7 +19,7 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 
 from hello.fba_return_import import confirm_fba, precheck_fba
 from hello.fba_return_parser import FBAFileError, RECIPIENT_FIELDS
-from hello.models import FBABoxContent, FBABoxGroup, FBAReturnDocument, FBAReturnItem, OperationLogScope
+from hello.models import CustomerProduct, FBABoxContent, FBABoxGroup, FBAReturnDocument, FBAReturnItem, OperationLogScope
 from hello.services.operation_log import create_operation_log
 from hello.services.measurement_display import total_box_weight_kg
 from hello.services.warehouse_access import require_current_warehouse
@@ -289,6 +289,17 @@ def document_detail(request, kind, pk):
     totals = {"boxes": sum(box.count for box in boxes),
               "items": sum(box.count * line.per_box for box in boxes for line in box.items.all())}
     items = list(document.items.order_by("sku", "pk"))
+    name_rows = items + [line for box in boxes for line in box.items.all()]
+    missing_skus = {line.sku.strip().upper() for line in name_rows if line.sku.strip() and not line.name.strip()}
+    names = {}
+    if kind == "OUT" and missing_skus:
+        products = CustomerProduct.objects.filter(customer_id=document.customer_id).annotate(
+            sku_key=Upper(Trim("customer_sku")),
+        ).filter(sku_key__in=missing_skus).values_list("sku_key", "name")
+        for sku_key, name in products:
+            names[sku_key] = None if sku_key in names else name.strip()
+    for line in name_rows:
+        line.display_name = line.name.strip() or names.get(line.sku.strip().upper()) or ""
     needs_relabel = False
     if kind == "OUT" and document.method == FBAReturnDocument.Method.FNSKU:
         order_rows, box_rows = _relabel_barcode_rows()
