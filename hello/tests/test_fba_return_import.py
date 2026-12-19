@@ -144,10 +144,10 @@ class FBAReturnImportTests(TestCase):
         self.assertContains(detail, 'class="table table-sm align-middle mb-0 outbound-box-table"')
         packing_section = detail.content.decode().split(">装箱明细", 1)[1].split("仅用于查询", 1)[0]
         self.assertIn("<span>2 箱</span><span>10 件</span>", packing_section)
-        self.assertIn("<span>25.4 kg</span>", packing_section)
+        self.assertIn("<span>总重量（kg）：25.4</span>", packing_section)
         products_section = detail.content.decode().split(">商品明细", 1)[1].split(">装箱明细", 1)[0]
         self.assertIn("<span>2 SKU</span><span>10 件</span>", products_section)
-        self.assertIn(">25.4 kg</span>", products_section)
+        self.assertIn(">总重量（kg）：25.4</span>", products_section)
         for section in (products_section, packing_section):
             for sku in ("A", "B"):
                 self.assertEqual(section.count(f'data-copy-text="{sku}"'), 1)

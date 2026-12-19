@@ -2,7 +2,7 @@ from decimal import Decimal
 
 from django.test import SimpleTestCase
 
-from hello.services.measurement_display import compact_decimal, compact_measurement, total_box_weight_kg
+from hello.services.measurement_display import compact_decimal, compact_measurement, compact_measurement_in_column, total_box_weight_kg
 
 
 class MeasurementDisplayTests(SimpleTestCase):
@@ -24,3 +24,14 @@ class MeasurementDisplayTests(SimpleTestCase):
                                 ("60.00x40.10x40.000 cm", "60x40.1x40 cm"), ("—", "—")):
             with self.subTest(value=value):
                 self.assertEqual(compact_measurement(value), expected)
+
+    def test_column_units_remove_only_the_matching_unit(self):
+        for value, unit, expected in (
+            ("21.400 KG", "kg", "21.4"),
+            ("60.00 cm × 40.00厘米 × 40.0 cm", "cm", "60 × 40 × 40"),
+            ("47 lb", "kg", "47 lb"),
+            ("12 in", "cm", "12 in"),
+            ("—", "kg", "—"),
+        ):
+            with self.subTest(value=value, unit=unit):
+                self.assertEqual(compact_measurement_in_column(value, unit), expected)

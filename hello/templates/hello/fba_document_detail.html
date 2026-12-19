@@ -124,8 +124,8 @@
   {% endif %}
   {% if doc.parcels %}
   <div class="card mb-3"><div class="card-header">{% if kind == "OUT" %}<div class="d-flex flex-wrap gap-2 align-items-baseline"><h2 class="outbound-section-title">物流包裹</h2><span class="outbound-section-summary">领星导出值，不是单箱尺寸</span></div>{% else %}物流包裹（领星导出值，不是单箱尺寸）{% endif %}</div>
-    <div class="table-responsive"><table class="table mb-0"><thead><tr><th>物流跟踪号</th><th>包裹尺寸</th><th>包裹重量</th></tr></thead><tbody>
-      {% for p in doc.parcels %}<tr><td>{{ p.tracking|default:"—" }}</td><td>{{ p.size|default:"—"|trim_measurement }}</td><td>{{ p.weight|default:"—"|trim_measurement }}</td></tr>{% endfor %}
+    <div class="table-responsive"><table class="table mb-0"><thead><tr><th>物流跟踪号</th><th>包裹尺寸（cm）</th><th>包裹重量（kg）</th></tr></thead><tbody>
+      {% for p in doc.parcels %}<tr><td>{{ p.tracking|default:"—" }}</td><td>{{ p.size|default:"—"|measurement_in_column:"cm" }}</td><td>{{ p.weight|default:"—"|measurement_in_column:"kg" }}</td></tr>{% endfor %}
     </tbody></table></div></div>
   {% endif %}
   <div class="card mb-3">
@@ -134,7 +134,7 @@
       <h2 class="outbound-section-title">商品明细</h2>
       <div class="outbound-section-summary d-flex flex-wrap gap-2">
         <span>{{ product_totals.skus }} SKU</span><span>{{ product_totals.pieces }} 件</span>
-        {% if box_weight_kg is not None %}<span title="按装箱明细汇总的箱重">{{ box_weight_kg|trim_decimal }} kg</span>{% else %}<span title="箱重不完整或单位未知">重量 —</span>{% endif %}
+        {% if box_weight_kg is not None %}<span title="按装箱明细汇总的箱重">总重量（kg）：{{ box_weight_kg|trim_decimal }}</span>{% else %}<span title="箱重不完整或单位未知">总重量（kg）：—</span>{% endif %}
       </div>
     </div>
     {% else %}
@@ -150,7 +150,7 @@
       <h2 class="outbound-section-title">装箱明细</h2>
       {% if boxes %}<div class="outbound-section-summary d-flex flex-wrap gap-2">
         <span>{{ totals.boxes }} 箱</span><span>{{ totals.items }} 件</span>
-        {% if box_weight_kg is not None %}<span>{{ box_weight_kg|trim_decimal }} kg</span>{% else %}<span title="箱重不完整或单位未知">重量 —</span>{% endif %}
+        {% if box_weight_kg is not None %}<span>总重量（kg）：{{ box_weight_kg|trim_decimal }}</span>{% else %}<span title="箱重不完整或单位未知">总重量（kg）：—</span>{% endif %}
       </div>{% endif %}
     </div>
     {% else %}
@@ -199,7 +199,11 @@
     <div class="card-body">
       {% for box in boxes %}
       <details class="border rounded p-2 mb-2">
-        <summary>{{ box.code }} · {{ box.count }} 箱 · {{ box.size|default:"—"|trim_measurement }} · {{ box.weight|default:"—"|trim_measurement }}</summary>
+        <summary>{{ box.code }} · {{ box.count }} 箱</summary>
+        <dl class="d-flex flex-wrap gap-3 mt-2 mb-1">
+          <div><dt>箱子尺寸（cm）</dt><dd class="mb-0">{{ box.size|default:"—"|measurement_in_column:"cm" }}</dd></div>
+          <div><dt>重量（kg）</dt><dd class="mb-0">{{ box.weight|default:"—"|measurement_in_column:"kg" }}</dd></div>
+        </dl>
         {% if box.links %}<p class="mt-2 mb-1">{% if kind == "OUT" %}来源换标单：{% else %}引用出库单：{% endif %}
           {% for link in box.links %}<a data-wms-same-tab href="{{ link.url }}">{{ link.code }}</a>（{{ link.count }} 箱，{{ link.status }}）{% if not forloop.last %}、{% endif %}{% endfor %}
         </p>{% elif box.has_ambiguous_source %}<p class="text-warning mt-2">同一箱型找到多张来源单，未自动关联。</p>{% elif doc.method == "BOX" %}<p class="text-body-secondary mt-2">还未匹配同仓同客户的换标单。</p>{% endif %}

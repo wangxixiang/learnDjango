@@ -37,7 +37,8 @@ def compact_measurement_in_column(value, unit):
     units = _COLUMN_UNITS.get(unit)
     if not units or not isinstance(result, str):
         return result
-    return re.sub(rf"(?<=[0-9])\s*(?:{units})\s*$", "", result, flags=re.IGNORECASE)
+    boundary = r"(?=\s*(?:[×x*]|$))" if unit == "cm" else r"\s*$"
+    return re.sub(rf"(?<=[0-9])\s*(?:{units}){boundary}", "", result, flags=re.IGNORECASE)
 
 
 _KG_WEIGHT = re.compile(r"\s*([0-9]+(?:\.[0-9]+)?)\s*kg\s*", re.IGNORECASE)
