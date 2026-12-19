@@ -334,6 +334,7 @@ class WMSPermissionAnchor(AuditedModel):
             ("edit_outbound_orders", "Can edit outbound orders"),
             ("manage_outbound_carton_labels", "Can confirm and undo outbound carton labeling"),
             ("ship_outbound_orders", "Can ship outbound orders"),
+            ("manage_outbound_loading", "Can manage outbound loading"),
             ("view_customer_products", "Can view customer products"),
             ("manage_customer_products", "Can manage customer products"),
         ]
@@ -1109,3 +1110,92 @@ class FBABoxContent(models.Model):
     name = models.CharField(max_length=200, blank=True)
     per_box = models.PositiveBigIntegerField()
     relabel = models.BooleanField(null=True, blank=True)
+
+
+class OutboundLoadingSequence(models.Model):
+    """The next loading number is allocated against the chosen shipping date."""
+
+    ship_date = models.DateField(primary_key=True)
+    last_number = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(last_number__lte=999), name="loading_sequence_max_999",
+            ),
+        ]
+
+
+class OutboundLoading(CreatedAuditedModel):
+    warehouse = models.ForeignKey(Warehouse, on_delete=models.PROTECT, related_name="outbound_loadings")
+    ship_date = models.DateField(db_index=True)
+    number = models.CharField(max_length=21, unique=True)
+    carrier = models.CharField(max_length=150)
+    plate = models.CharField(max_length=40)
+    driver = models.CharField(max_length=100)
+    remark = models.TextField(max_length=1000, blank=True)
+    request_id = models.UUIDField(unique=True, null=True, editable=False)
+    request_signature = models.CharField(max_length=64, blank=True, editable=False)
+    order_count = models.PositiveIntegerField()
+    box_count = models.PositiveBigIntegerField()
+    pieces = models.PositiveBigIntegerField()
+
+    class Meta:
+        indexes = [models.Index(fields=["warehouse", "-ship_date", "-id"], name="loading_wh_date_idx")]
+
+
+class OutboundLoadingLine(models.Model):
+    loading = models.ForeignKey(OutboundLoading, on_delete=models.PROTECT, related_name="lines")
+    order = models.ForeignKey(FBAReturnDocument, on_delete=models.PROTECT, related_name="loading_lines")
+    order_number = models.CharField(max_length=100)
+    source_signature = models.CharField(max_length=64, editable=False)
+    is_full_load = models.BooleanField(null=True, editable=False)
+    box_count = models.PositiveBigIntegerField()
+    pieces = models.PositiveBigIntegerField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["loading", "order"], name="loading_one_order_per_truck"),
+            models.CheckConstraint(
+                condition=models.Q(box_count__gt=0, pieces__gt=0), name="loading_line_qty_positive",
+            ),
+        ]
+
+
+class OutboundLoadingCarton(models.Model):
+    line = models.ForeignKey(OutboundLoadingLine, on_delete=models.PROTECT, related_name="cartons")
+    # Imports replace box rows, so keep the original group code rather than an FK.
+    carton_number = models.CharField(max_length=120)
+    dimensions = models.CharField(max_length=100, blank=True)
+    count = models.PositiveBigIntegerField()
+    pieces = models.PositiveBigIntegerField()
+    contents = models.JSONField(default=list, blank=True)
+
+    @property
+    def pieces_per_carton(self):
+        if not self.count or self.pieces % self.count:
+            return None
+        return self.pieces // self.count
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["line", "carton_number"], name="loading_one_group_per_line"),
+            models.CheckConstraint(
+                condition=models.Q(count__gt=0, pieces__gt=0), name="loading_carton_qty_positive",
+            ),
+        ]
+
+
+class OutboundLoadingPhoto(models.Model):
+    class Category(models.TextChoices):
+        EMPTY = "empty", "空车厢"
+        LOADED = "loaded", "装满后"
+        SEAL = "seal", "铅封"
+
+    loading = models.ForeignKey(OutboundLoading, on_delete=models.PROTECT, related_name="photos")
+    category = models.CharField(max_length=12, choices=Category.choices)
+    object_key = models.CharField(max_length=200, unique=True)
+    content_type = models.CharField(max_length=100)
+    size_bytes = models.PositiveIntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    confirmed_at = models.DateTimeField(null=True, blank=True)

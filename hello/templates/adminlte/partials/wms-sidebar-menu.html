@@ -45,7 +45,7 @@
         {% endif %}
         {% if warehouse and can_outbound %}
         <li class="nav-item">
-            <details class="wms-sidebar-group" id="wms-menu-outbound"{% if "fba_outbound" in request.resolver_match.url_name or "fba_relabel" in request.resolver_match.url_name %} open{% endif %}>
+            <details class="wms-sidebar-group" id="wms-menu-outbound"{% if "fba_outbound" in request.resolver_match.url_name or "fba_relabel" in request.resolver_match.url_name or "loading_" in request.resolver_match.url_name %} open{% endif %}>
                 <summary class="nav-link" aria-label="出库">
                     <i class="nav-icon bi bi-box-arrow-up" aria-hidden="true"></i>
                     <span class="wms-sidebar-group-label">出库</span>
@@ -54,6 +54,7 @@
                 <ul class="nav flex-column">
                     <li class="nav-item"><a class="nav-link" href="{% url 'fba_outbound_list' %}"><i class="nav-icon bi bi-truck" aria-hidden="true"></i><p>出库单</p></a></li>
                     <li class="nav-item"><a class="nav-link" href="{% url 'fba_outbound_daily' %}"><i class="nav-icon bi bi-graph-up" aria-hidden="true"></i><p>出库日报</p></a></li>
+                    <li class="nav-item"><a class="nav-link" href="{% url 'loading_list' %}"><i class="nav-icon bi bi-truck-flatbed" aria-hidden="true"></i><p>出库装车</p></a></li>
                     <li class="nav-item"><a class="nav-link" href="{% url 'fba_relabel_list' %}"><i class="nav-icon bi bi-upc-scan" aria-hidden="true"></i><p>换标单</p></a></li>
                 </ul>
             </details>

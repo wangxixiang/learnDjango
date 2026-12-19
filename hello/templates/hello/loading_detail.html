@@ -1,0 +1,93 @@
+{% extends "hello/base.html" %}
+{% load static tz wms_tags %}
+{% block title %}{{ loading.number }}{% endblock %}
+{% block content_header %}{% endblock %}
+{% block content %}
+<div class="container-fluid py-3">
+  <header class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <h1 class="h4 fw-bold mb-0" data-wms-loading-number="{{ loading.number }}">{{ loading.number }}</h1>
+    <a class="btn btn-outline-secondary" data-wms-return-to-list href="{% url 'loading_list' %}{{ flag }}">返回装车列表</a>
+  </header>
+  <section class="card mb-3" aria-labelledby="loading-vehicle-heading">
+    <div class="card-header"><h2 class="h5 fw-bold mb-0" id="loading-vehicle-heading">车辆信息</h2></div>
+    <div class="card-body">
+      <dl class="row g-3 mb-0">
+        <div class="col-6 col-lg-3"><dt>出库日期</dt><dd class="mb-0">{{ loading.ship_date|date:"Y-m-d" }}</dd></div>
+        <div class="col-6 col-lg-3"><dt>承运商</dt><dd class="mb-0">{{ loading.carrier }}</dd></div>
+        <div class="col-6 col-lg-3"><dt>车牌号</dt><dd class="mb-0">{{ loading.plate }}</dd></div>
+        <div class="col-6 col-lg-3"><dt>司机姓名</dt><dd class="mb-0">{{ loading.driver }}</dd></div>
+        <div class="col-12"><dt>备注</dt><dd class="mb-0 text-break">{{ loading.remark|default:"—"|linebreaksbr }}</dd></div>
+      </dl>
+    </div>
+  </section>
+  <section class="card mb-3" aria-labelledby="loading-photos-heading">
+    <div class="card-header"><h2 class="h5 fw-bold mb-0" id="loading-photos-heading">现场照片</h2></div>
+    <div class="card-body">
+      <style>
+        .loading-photo-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.75rem}
+        .loading-photo-tile{display:block;aspect-ratio:4/3;background:var(--bs-tertiary-bg);border-radius:.375rem;overflow:hidden}
+        .loading-photo-tile img{width:100%;height:100%;object-fit:contain;display:block}
+        @media(max-width:767px){.loading-photo-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+      </style>
+      <p class="small text-body-secondary mb-0" id="loading-photo-empty"{% if photos %} hidden{% endif %}>暂无照片</p>
+      <div class="loading-photo-grid" id="loading-photo-first">
+        {% for photo in photos|slice:":4" %}{% include "hello/loading_photo_tile.html" with loading_id=loading.pk photo=photo only %}{% endfor %}
+      </div>
+      {% with more=photos|slice:"4:" %}
+      <details class="mt-2" id="loading-photo-more"{% if not more %} hidden{% endif %}>
+        <summary class="text-primary" id="loading-photo-more-label">展开其余照片（{{ more|length }}）</summary>
+        <div class="loading-photo-grid mt-2" id="loading-photo-extra">
+          {% for photo in more %}{% include "hello/loading_photo_tile.html" with loading_id=loading.pk photo=photo only %}{% endfor %}
+        </div>
+      </details>
+      {% endwith %}
+      {% if can_manage and photos_enabled %}
+      <form class="row g-2 align-items-end mt-2" id="loading-photo-form" data-begin-url="{% url 'loading_photo_begin' loading.pk %}" data-complete-url="{% url 'loading_photo_complete' loading.pk 0 %}">
+        {% csrf_token %}
+        <div class="col-12" data-loading-photo-quota role="status"{% if not photo_quota_notice %} hidden{% endif %}>
+          <div class="alert alert-warning mb-0 py-2" data-loading-photo-quota-text>{{ photo_quota_notice }}</div>
+        </div>
+        <div class="col-sm-8 col-lg-5"><label for="loading-photo-files" class="form-label fw-semibold">选择照片</label>
+          <input type="file" id="loading-photo-files" class="form-control" multiple accept="image/jpeg,image/png,image/webp" required></div>
+        <div class="col-auto"><button type="submit" class="btn btn-primary">上传照片</button></div>
+        <div class="col-12"><p class="small text-body-secondary mb-0">可一次选择多张 JPEG、PNG 或 WebP 照片，无需分类。请确认关键细节清晰可辨。</p></div>
+        <div class="col-12" hidden data-loading-photo-alert><div class="alert alert-dismissible mb-0" role="status"><div data-loading-photo-status></div><button type="button" class="btn-close" aria-label="关闭提示" data-loading-photo-dismiss></button></div></div>
+      </form>
+      {% elif can_manage %}<p class="text-body-secondary small mb-0 mt-3">私有照片存储还未配置。你仍然可以查看装车明细。</p>{% endif %}
+    </div>
+  </section>
+  <section class="card mb-3" aria-labelledby="loading-line-heading">
+    <div class="card-header d-flex flex-wrap gap-2 align-items-center">
+      <h2 class="h5 fw-bold mb-0 me-2" id="loading-line-heading">装车明细</h2>
+      {% for column in copy_columns %}
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-copy-target="{{ column.id }}"{% if not column.text %} disabled{% endif %}><i class="bi bi-clipboard me-1" aria-hidden="true"></i>{{ column.label }}</button>
+      <textarea id="{{ column.id }}" hidden aria-hidden="true">{{ column.text }}</textarea>
+      {% endfor %}
+    </div>
+    <div class="table-responsive"><table class="table table-sm table-striped align-middle mb-0">
+      <thead><tr><th scope="col">出库单号</th><th scope="col">FBA 货件号</th><th scope="col">Reference ID</th><th scope="col">本车装载</th><th scope="col" class="text-end">本车箱数</th><th scope="col" class="text-end">本车件数</th><th scope="col">装箱明细</th></tr></thead>
+      <tbody>{% for line in lines %}
+        <tr><td class="text-nowrap fw-semibold"><a data-wms-tab-link href="{% url 'fba_outbound_detail' line.order_id %}{{ flag }}">{{ line.order_number }}</a></td><td class="text-nowrap">{{ line.order.shipment_id|default:"—" }}</td><td class="text-nowrap">{{ line.order.reference_no|default:"—" }}</td><td class="text-nowrap">{% if line.display_full_load is None %}<span class="text-body-secondary">待核对</span>{% elif line.display_full_load %}全部{% else %}<span class="badge text-bg-danger" data-loading-scope="partial">部分</span>{% endif %}</td><td class="text-end">{{ line.box_count }}</td><td class="text-end">{{ line.pieces }}</td>
+          <td>{% if line.display_cartons %}<button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#loading-cartons-{{ line.pk }}">查看明细</button>{% else %}<span class="text-body-secondary">未记录分箱明细</span>{% endif %}</td></tr>
+      {% empty %}<tr><td colspan="7" class="text-center text-body-secondary py-4">没有出库单明细。</td></tr>{% endfor %}</tbody>
+    </table></div>
+  </section>
+  {% for line in lines %}{% if line.display_cartons %}
+  <div class="modal fade" id="loading-cartons-{{ line.pk }}" tabindex="-1" aria-labelledby="loading-cartons-title-{{ line.pk }}" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable"><div class="modal-content">
+      <div class="modal-header"><h2 class="h5 fw-bold modal-title" id="loading-cartons-title-{{ line.pk }}">装箱明细 · {{ line.order_number }}</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button></div>
+      <div class="modal-body">
+        <p>本车共 {{ line.box_count }} 箱，{{ line.pieces }} 件</p>
+        <div class="table-responsive"><table class="table table-sm table-striped align-middle mb-0">
+          <thead><tr><th scope="col">箱组</th><th scope="col">箱子尺寸（cm）</th><th scope="col" class="text-end">箱子内装数</th><th scope="col" class="text-end">总箱数</th><th scope="col" class="text-end">本车箱数</th><th scope="col" class="text-end">本车件数</th></tr></thead>
+          <tbody>{% for group in line.display_cartons %}<tr><td>{{ group.carton_number|default:"未标箱组" }}</td><td>{{ group.dimensions|default:"—"|measurement_in_column:"cm" }}</td><td class="text-end" data-pieces-per-carton>{{ group.pieces_per_carton|default_if_none:"—" }}</td><td class="text-end" data-source-box-count>{{ group.display_source_box_count|default_if_none:"—" }}</td><td class="text-end">{{ group.count }}</td><td class="text-end">{{ group.pieces }}</td></tr>{% endfor %}</tbody>
+        </table></div>
+      </div>
+      <div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">关闭</button></div>
+    </div></div>
+  </div>
+  {% endif %}{% endfor %}
+</div>
+{% include "hello/report_clipboard.html" %}
+{% endblock %}
+{% block extra_js %}{{ block.super }}{% if can_manage and photos_enabled %}<script src="{% static 'hello/loading-photos.js' %}" defer></script>{% endif %}{% endblock %}

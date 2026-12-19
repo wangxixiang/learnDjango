@@ -54,6 +54,7 @@
 {% url 'fba_relabel_list' as relabel_orders_url %}
 {% url 'inventory_snapshot_list' as inventory_snapshot_url %}
 {% url 'overage_stock' as overage_url %}
+{% url 'loading_list' as loading_url %}
 {% url "list_compare" as list_compare_url %}
 {% with warehouse=request.current_warehouse %}
 <div class="workbench d-grid gap-3">
@@ -115,11 +116,16 @@
         </div>
     </section>
     {% endif %}
-    {% if warehouse and can_inventory %}
+    {% if warehouse and can_inventory or warehouse and can_outbound %}
     <section class="workbench-section" aria-labelledby="workbench-business-operations">
         <h2 class="h5 workbench-heading" id="workbench-business-operations"><span class="workbench-index" aria-hidden="true">05</span> 业务操作</h2>
         <div class="workbench-tiles">
+            {% if can_inventory %}
             {% include "hello/workbench_tile.html" with icon="bi-box-seam" label="盘盈库存" description="查看盘盈余量，扫码上架或下架" url=overage_url only %}
+            {% endif %}
+            {% if can_outbound %}
+            {% include "hello/workbench_tile.html" with icon="bi-truck-flatbed" label="出库装车" description="登记装车并查看装车明细" url=loading_url only %}
+            {% endif %}
         </div>
     </section>
     {% endif %}

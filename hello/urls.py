@@ -4,7 +4,7 @@ from django.views.generic import TemplateView
 from . import account_views, fba_return_views, management_views, outbound_daily_views, product_views, views
 
 
-from hello import location_directory, overage_views
+from hello import location_directory, outbound_loading_views, overage_views
 
 urlpatterns = [
     path("", views.home, name="home"),
@@ -77,6 +77,13 @@ urlpatterns = [
     path("products/", product_views.product_list, name="customer_product_list"),
     path("products/import/", product_views.product_import, name="customer_product_import"),
     path("products/lingxing-preview/", product_views.lingxing_sku_preview, name="lingxing_sku_preview"),
+    path("outbound/loading/", outbound_loading_views.loading_list, name="loading_list"),
+    path("outbound/loading/new/", outbound_loading_views.loading_create, name="loading_create"),
+    path("outbound/loading/match/", outbound_loading_views.loading_match, name="loading_match"),
+    path("outbound/loading/<int:pk>/", outbound_loading_views.loading_detail, name="loading_detail"),
+    path("outbound/loading/<int:pk>/photos/begin/", outbound_loading_views.loading_photo_begin, name="loading_photo_begin"),
+    path("outbound/loading/<int:pk>/photos/<int:photo_id>/complete/", outbound_loading_views.loading_photo_complete, name="loading_photo_complete"),
+    path("outbound/loading/<int:pk>/photos/<int:photo_id>/", outbound_loading_views.loading_photo_view, name="loading_photo_view"),
     path("outbound/fba/daily/", outbound_daily_views.outbound_daily_report, name="fba_outbound_daily"),
     path("outbound/fba/", fba_return_views.document_list, {"kind": "OUT"}, name="fba_outbound_list"),
     path("outbound/fba/import/", fba_return_views.document_import, {"kind": "OUT"}, name="fba_outbound_import"),

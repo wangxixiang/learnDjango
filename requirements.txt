@@ -9,3 +9,6 @@ asgiref==3.12.1
 sqlparse==0.6.0
 tzdata==2026.5
 typing_extensions==4.16.0
+
+# Private object storage for outbound loading photos.
+boto3==1.43.76

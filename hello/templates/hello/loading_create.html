@@ -1,0 +1,52 @@
+{% extends "hello/base.html" %}
+{% load static %}
+{% block title %}新建装车单{% endblock %}
+{% block content_header %}{% endblock %}
+{% block content %}
+<div class="container-fluid py-3">
+  <header class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <h1 class="h4 fw-bold mb-0">新建装车单</h1>
+    <a class="btn btn-outline-secondary" href="{% url 'loading_list' %}{{ flag }}">返回装车列表</a>
+  </header>
+  {% if error %}<div class="alert alert-danger alert-dismissible" role="alert">{{ error }}<button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="关闭"></button></div>{% endif %}
+  <form method="post" id="loading-create" data-match-url="{% url 'loading_match' %}">
+    {% csrf_token %}
+    <input type="hidden" name="request_id" value="{{ request_id }}">
+    <input type="hidden" name="selection" data-loading-selection>
+    <section class="card mb-3" aria-labelledby="loading-vehicle-heading">
+      <div class="card-header"><h2 class="h5 fw-bold mb-0" id="loading-vehicle-heading">车辆信息</h2></div>
+      <div class="card-body row g-3">
+        <div class="col-sm-6 col-lg-3"><label class="form-label" for="loading-date">出库日期</label>
+          <input required type="date" name="ship_date" id="loading-date" class="form-control" value="{{ values.ship_date|default:'' }}"></div>
+        <div class="col-sm-6 col-lg-3"><label class="form-label" for="loading-carrier">承运商</label>
+          <input required name="carrier" id="loading-carrier" class="form-control" maxlength="120" value="{{ values.carrier|default:'' }}"></div>
+        <div class="col-sm-6 col-lg-3"><label class="form-label" for="loading-plate">车牌号</label>
+          <input required name="plate" id="loading-plate" class="form-control" maxlength="32" value="{{ values.plate|default:'' }}"></div>
+        <div class="col-sm-6 col-lg-3"><label class="form-label" for="loading-driver">司机姓名</label>
+          <input required name="driver" id="loading-driver" class="form-control" maxlength="120" value="{{ values.driver|default:'' }}"></div>
+        <div class="col-12"><label class="form-label" for="loading-remark">备注</label>
+          <textarea name="remark" id="loading-remark" class="form-control" rows="2" maxlength="1000" placeholder="选填">{{ values.remark|default:'' }}</textarea></div>
+      </div>
+    </section>
+    <section class="card mb-3" aria-labelledby="loading-orders-heading">
+      <div class="card-header"><h2 class="h5 fw-bold mb-0" id="loading-orders-heading">本车出库单</h2></div>
+      <div class="card-body">
+        <label class="form-label fw-semibold" for="loading-order-input">批量添加出库单</label>
+        <textarea id="loading-order-input" class="form-control" rows="4" placeholder="从 Excel 粘贴一列出库单号，一行一个"></textarea>
+        <button type="button" class="btn btn-outline-primary mt-2" data-loading-match>匹配并添加</button>
+        <div data-loading-feedback class="alert alert-dismissible mt-3 mb-0" role="status" hidden><div data-loading-feedback-content></div><button type="button" class="btn-close" aria-label="关闭提示" data-loading-feedback-close></button></div>
+      </div>
+      <div class="table-responsive"><table class="table table-sm align-middle mb-0">
+        <thead><tr><th scope="col">出库单号</th><th scope="col" class="text-end">本车箱数</th><th scope="col" class="text-end">本车件数</th><th scope="col" class="text-end">操作</th></tr></thead>
+        <tbody data-loading-orders></tbody>
+      </table></div>
+      <div class="card-footer fw-semibold text-end" data-loading-summary aria-live="polite"></div>
+    </section>
+    <p class="text-body-secondary small">装车号按所选出库日期自动生成。保存后，可在装车详情中上传现场照片。</p>
+    <button class="btn btn-primary" type="submit" data-loading-save disabled>确认装车</button>
+  </form>
+  {{ initial_orders|json_script:"loading-initial-orders" }}
+  {{ initial_selection|json_script:"loading-initial-selection" }}
+</div>
+{% endblock %}
+{% block extra_js %}{{ block.super }}<script src="{% static 'hello/loading-create.js' %}" defer></script>{% endblock %}

@@ -123,9 +123,10 @@
     const inboundListPath = "{% url 'inbound_list' %}";
     const outboundListPath = "{% url 'fba_outbound_list' %}";
     const relabelListPath = "{% url 'fba_relabel_list' %}";
+    const loadingListPath = "{% url 'loading_list' %}";
     const snapshotListPath = "{% url 'inventory_snapshot_list' %}";
     const orderListTitles = new Map([
-        [snapshotListPath, "库存快照"],
+        [snapshotListPath, "库存快照"], [loadingListPath, "出库装车"],
         [inboundListPath, '入库单'], [outboundListPath, '出库单'], [relabelListPath, '换标单'],
     ]);
     const directoryListTitles = new Map([
@@ -322,6 +323,16 @@
                         }
                         return;
                     }
+                    const loadingNumber = child.document.querySelector('[data-wms-loading-number]')
+                        ?.getAttribute('data-wms-loading-number');
+                    if (current.pathname.startsWith(loadingListPath)
+                        && /^SINO-OUT-\d{8}-\d{3}$/.test(loadingNumber || '') && tab.title !== loadingNumber) {
+                        tab.title = loadingNumber;
+                        tab.frame.title = loadingNumber;
+                        tab.button.querySelector('.wms-tab-label').textContent = loadingNumber;
+                        tab.url = currentUrl;
+                        save();
+                    }
                     if (currentUrl !== tab.url) {
                         tab.url = currentUrl;
                         save();
@@ -339,6 +350,7 @@
             const listTitles = new Map([
                 ["{% url 'inbound_list' %}", '入库单'],
                 ["{% url 'fba_outbound_list' %}", '出库单'],
+                [loadingListPath, '出库装车'],
             ]);
             if (typeof event.data.url !== 'string') return;
             const target = new URL(event.data.url, location.href);
@@ -350,6 +362,9 @@
                 listTab.title = title;
                 listTab.frame.title = title;
                 listTab.button.querySelector('.wms-tab-label').textContent = title;
+                if (target.pathname === loadingListPath) {
+                    listTab.frame.contentWindow.location.reload();
+                }
                 selectTab(listTab.id);
             } else {
                 openTab(target.pathname, title);

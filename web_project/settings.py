@@ -10,6 +10,7 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.1/ref/settings/
 """
 
+import os
 from pathlib import Path
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -248,3 +249,10 @@ X_FRAME_OPTIONS = "SAMEORIGIN"
 
 # WMS-aware links are rendered from the shared authorization service in hello/base.html.
 ADMINLTE["menu"] = [{"text": "首页", "route": "home", "icon": "bi bi-house"}]
+
+# Private R2: empty settings leave production photo uploads disabled.
+LOADING_PHOTO_R2_ACCOUNT_ID = os.environ.get("LOADING_PHOTO_R2_ACCOUNT_ID", "")
+LOADING_PHOTO_R2_BUCKET = os.environ.get("LOADING_PHOTO_R2_BUCKET", "")
+LOADING_PHOTO_R2_ACCESS_KEY_ID = os.environ.get("LOADING_PHOTO_R2_ACCESS_KEY_ID", "")
+LOADING_PHOTO_R2_SECRET_ACCESS_KEY = os.environ.get("LOADING_PHOTO_R2_SECRET_ACCESS_KEY", "")
+LOADING_PHOTO_R2_JURISDICTION = os.environ.get("LOADING_PHOTO_R2_JURISDICTION", "")

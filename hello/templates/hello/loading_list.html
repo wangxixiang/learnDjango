@@ -1,0 +1,63 @@
+{% extends "hello/base.html" %}
+{% load static %}
+{% block title %}出库装车{% endblock %}
+{% block content_header %}{% endblock %}
+{% block content %}
+<div class="container-fluid py-3">
+  <header class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <h1 class="h4 fw-bold mb-0">出库装车</h1>
+    {% if can_manage %}<a class="btn btn-primary" data-wms-tab-link href="{% url 'loading_create' %}{{ flag }}">新建装车单</a>{% endif %}
+  </header>
+  <section class="card mb-3" aria-label="查询装车记录"><div class="card-body">
+    <form method="get" action="{% url 'loading_list' %}" class="row g-2 align-items-end">
+      {% if request.GET.wms_tab %}<input type="hidden" name="wms_tab" value="1">{% endif %}
+      <div class="col-sm-8 col-md-5"><label class="form-label" for="loading-q">装车号 / 车牌 / 承运商</label>
+        <input id="loading-q" name="q" class="form-control" value="{{ q|default:'' }}"></div>
+      <div class="col-auto d-flex gap-2"><button type="submit" class="btn btn-primary">查询</button>
+        <a class="btn btn-outline-secondary" data-wms-same-tab href="{% url 'loading_list' %}{% if request.GET.wms_tab %}?wms_tab=1{% endif %}">重置</a></div>
+    </form>
+  </div></section>
+  <section class="card" aria-labelledby="loading-list-heading">
+    <div class="card-header"><h2 class="h5 fw-bold mb-0" id="loading-list-heading">装车列表</h2></div>
+    <div class="table-responsive"><table class="table table-sm table-striped align-middle mb-0">
+      <thead><tr><th scope="col">装车号</th><th scope="col">出库日期</th><th scope="col">车牌号</th><th scope="col">承运商</th><th scope="col" class="text-end">出库单数</th><th scope="col" class="text-end">总箱数</th><th scope="col" class="text-end">总件数</th><th scope="col">部分装车出库单</th><th scope="col">备注</th></tr></thead>
+      <tbody>{% for row in rows %}
+        <tr><td class="text-nowrap"><a data-wms-tab-link href="{% url 'loading_detail' row.pk %}{{ flag }}">{{ row.number }}</a></td><td class="text-nowrap">{{ row.ship_date|date:"Y-m-d" }}</td><td>{{ row.plate }}</td><td>{{ row.carrier }}</td><td class="text-end">{{ row.order_count }}</td><td class="text-end">{{ row.total_boxes|default_if_none:"0" }}</td><td class="text-end">{{ row.total_pieces|default_if_none:"0" }}</td>
+          <td class="text-nowrap" data-loading-partial-orders>{% with first=row.partial_lines.0 more=row.partial_lines|slice:"1:" %}
+            {% if first %}<a data-wms-tab-link href="{% url 'fba_outbound_detail' first.order_id %}{{ flag }}">{{ first.order_number }}</a>
+              {% if more %}<details class="d-inline-block align-top ms-1" data-loading-partial-more>
+                <summary class="text-primary" aria-label="展开其余 {{ more|length }} 张部分装车出库单">+{{ more|length }}</summary>
+                <ul class="list-unstyled mb-0">{% for line in more %}<li><a data-wms-tab-link href="{% url 'fba_outbound_detail' line.order_id %}{{ flag }}">{{ line.order_number }}</a></li>{% endfor %}</ul>
+              </details>{% endif %}
+            {% else %}—{% endif %}
+          {% endwith %}</td>
+          <td class="text-break" data-loading-remark>
+            {% if row.remark|length > 16 %}
+            <span class="d-inline-flex align-items-center gap-1 text-nowrap" data-loading-remark-anchor>
+              <span>{{ row.remark|slice:":16" }}...</span>
+              <button type="button" class="btn btn-sm btn-outline-secondary px-1 py-0 lh-1" data-loading-remark-toggle aria-controls="loading-remark-{{ row.pk }}" aria-expanded="false" title="查看完整备注" aria-label="查看 {{ row.number }} 的完整备注"><i class="bi bi-chevron-down" aria-hidden="true"></i></button>
+            </span>
+            {% elif row.remark %}{{ row.remark|linebreaksbr }}{% else %}—{% endif %}
+          </td></tr>
+      {% empty %}<tr><td colspan="9" class="text-center text-body-secondary py-4">没有符合条件的装车记录。</td></tr>{% endfor %}</tbody>
+    </table></div>
+    {% if page_obj and page_obj.paginator.num_pages > 1 %}
+    <nav class="card-footer d-flex justify-content-end align-items-center gap-2" aria-label="装车列表分页">
+      {% if page_obj.has_previous %}<a class="btn btn-sm btn-outline-secondary" data-wms-same-tab href="?page={{ page_obj.previous_page_number }}{% if q %}&amp;q={{ q|urlencode }}{% endif %}{% if request.GET.wms_tab %}&amp;wms_tab=1{% endif %}">上一页</a>{% endif %}
+      <span class="small text-body-secondary">第 {{ page_obj.number }} / {{ page_obj.paginator.num_pages }} 页</span>
+      {% if page_obj.has_next %}<a class="btn btn-sm btn-outline-secondary" data-wms-same-tab href="?page={{ page_obj.next_page_number }}{% if q %}&amp;q={{ q|urlencode }}{% endif %}{% if request.GET.wms_tab %}&amp;wms_tab=1{% endif %}">下一页</a>{% endif %}
+    </nav>
+    {% endif %}
+  </section>
+</div>
+<style>
+  .loading-remark-popover { position: fixed; z-index: 1060; width: max-content; max-width: min(320px, calc(100vw - 16px)); overflow: auto; overflow-wrap: anywhere; }
+</style>
+{% for row in rows %}
+{% if row.remark|length > 16 %}
+<div class="loading-remark-popover bg-body border rounded shadow-sm p-2" id="loading-remark-{{ row.pk }}" hidden>{{ row.remark|linebreaksbr }}</div>
+{% endif %}
+{% endfor %}
+{% endblock %}
+
+{% block extra_js %}{{ block.super }}<script src="{% static 'hello/loading-list-remarks.js' %}" defer></script>{% endblock %}

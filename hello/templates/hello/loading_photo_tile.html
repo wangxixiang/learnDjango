@@ -1,0 +1,4 @@
+{% url 'loading_photo_view' loading_id photo.pk as photo_url %}
+<a class="loading-photo-tile" data-loading-photo-tile href="{{ photo_url }}" target="_blank" rel="noopener noreferrer">
+  <img src="{{ photo_url }}" alt="查看现场照片 {{ photo.pk }}" loading="lazy" decoding="async" referrerpolicy="no-referrer">
+</a>
